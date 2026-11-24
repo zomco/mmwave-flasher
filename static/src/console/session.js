@@ -18,6 +18,13 @@ export function supportReport(serial, isSecureContext) {
   return { ok: true, reason: null };
 }
 
+function unsent(code) {
+  const error = new Error(code);
+  error.code = code;
+  error.sent = false;
+  return error;
+}
+
 function nonce() {
   const bytes = new Uint8Array(16);
   if (globalThis.crypto && globalThis.crypto.getRandomValues) globalThis.crypto.getRandomValues(bytes);
@@ -89,6 +96,30 @@ export class ConsoleSession {
     return Boolean(this.flow && this.flow.id === id && this.flow.generation === this.generation);
   }
 
+  captureSend(flowId) {
+    const client = this.client;
+    return {
+      client,
+      generation: this.generation,
+      flowId,
+      sessionId: client ? client.sessionId : this.sessionId,
+      bootId: client ? client.bootId : this.bootId,
+    };
+  }
+
+  ownsSend(owner) {
+    return Boolean(
+      owner
+      && owner.client
+      && this.client === owner.client
+      && this.generation === owner.generation
+      && this.ownsFlow(owner.flowId)
+      && owner.client.sessionLive
+      && owner.client.sessionId === owner.sessionId
+      && owner.client.bootId === owner.bootId
+    );
+  }
+
   endFlow(id) {
     if (this.flow && this.flow.id === id) this.flow = null;
   }
@@ -128,17 +159,79 @@ export class ConsoleSession {
     return owner.client.request(code, body, options);
   }
 
-  async call(run, retry = true) {
+  async call(run, retry = true, guard = null) {
     let last;
     for (let attempt = 0; attempt < (retry ? 4 : 1); attempt += 1) {
+      if (guard && !guard()) throw unsent('session_changed');
       await this.pace();
+      if (guard && !guard()) throw unsent('session_changed');
       last = await run();
       const code = last && last.json && last.json.ok === false && last.json.error ? last.json.error.code : null;
       if (code !== 'RATE_LIMITED' || !retry) return last;
       const details = last.json.error.details || {};
-      await this.wait(details.retry_after_ms || 1000);
+      this.deferSend = true;
+      try {
+        await this.wait(details.retry_after_ms || 1000);
+      } finally {
+        this.deferSend = false;
+      }
     }
     return last;
+  }
+
+  /**
+   * One user request may find the single RPC slot held by a background ping.
+   * That failure happens before any bytes are written. Wait only until that
+   * request's existing deadline, then send this request once on the client
+   * captured with the flow. A stop, rehandshake, or new attach cancels the
+   * unsent request. Do not extend the deadline and do not send it again.
+   */
+  async sendWhenIdle(owner, run) {
+    const once = async () => {
+      if (!this.ownsSend(owner)) throw unsent('session_changed');
+      return run(owner.client);
+    };
+    try {
+      return await once();
+    } catch (error) {
+      if (!error || error.code !== 'rpc_inflight' || error.sent !== false) throw error;
+      if (!this.ownsSend(owner)) throw unsent('session_changed');
+      const pending = owner.client.pending;
+      const deadline = pending && Number.isFinite(pending.deadline) ? pending.deadline : this.now();
+      this.deferSend = true;
+      try {
+        while (owner.client.pending) {
+          if (!this.ownsSend(owner)) throw unsent('session_changed');
+          const remaining = deadline - this.now();
+          if (remaining <= 0) throw unsent('rpc_inflight');
+          await this.wait(Math.min(20, remaining));
+        }
+      } finally {
+        this.deferSend = false;
+      }
+      if (!this.ownsSend(owner)) throw unsent('session_changed');
+      return once();
+    }
+  }
+
+  async dispatchCommit(client, owner, attempt) {
+    const { id, opId, changes, baseRevision, key } = attempt;
+    if (!(this.save.phase === SAVE.committing && this.save.opId === opId)) {
+      const armed = armCommit(this.save, { baseRevision, changes, opId, sessionId: owner.sessionId });
+      if (!armed.ok) throw unsent(armed.reason);
+      this.save = Object.assign({}, armed.state, { deviceKey: key || armed.state.deviceKey, sessionId: owner.sessionId });
+      this.emit();
+    }
+    if (!this.ownsSend(owner) || this.client !== client) throw unsent('session_changed');
+    try {
+      return await client.commit(changes, { baseRevision, opId });
+    } catch (error) {
+      if (error && error.code === 'rpc_inflight' && error.sent === false && this.ownsFlow(id) && this.save.phase === SAVE.committing && this.save.opId === opId) {
+        this.save = Object.assign({}, this.save, { phase: SAVE.validating, opId: null, changes: null, message: null });
+        this.emit();
+      }
+      throw error;
+    }
   }
 
   snapshot() {
@@ -429,7 +522,12 @@ export class ConsoleSession {
   }
 
   async rehandshake() {
-    if (this.save.phase === SAVE.committing || this.save.phase === SAVE.validating || this.save.phase === SAVE.reading || this.flow) {
+    const unsentWait = this.deferSend === true
+      && this.save.phase !== SAVE.committing
+      && this.save.phase !== SAVE.reading
+      && this.save.phase !== SAVE.recovering
+      && this.save.phase !== SAVE.unknown;
+    if (!unsentWait && (this.save.phase === SAVE.committing || this.save.phase === SAVE.validating || this.save.phase === SAVE.reading || this.flow)) {
       return { ok: false, reason: 'operation_busy', state: this.save };
     }
     if (!this.transport) return { ok: false, reason: 'no_port' };
@@ -525,7 +623,12 @@ export class ConsoleSession {
         return { ok: false, reason: local.message, field, source: 'local', state: this.save };
       }
       this.fieldErrors = {};
-      const frame = await this.call(() => this.client.request(CODE.CONFIG_VALIDATE, { base_revision: baseRevision, changes }));
+      const owner = this.captureSend(id);
+      const frame = await this.sendWhenIdle(owner, (client) => this.call(
+        () => client.request(CODE.CONFIG_VALIDATE, { base_revision: baseRevision, changes }),
+        true,
+        () => this.ownsSend(owner),
+      ));
       if (!this.ownsFlow(id) || this.generation !== generation) return { ok: false, reason: 'stale_generation', state: this.save };
       if (!frame.json || frame.json.ok !== true) {
         const code = frame.json && frame.json.error ? frame.json.error.code : 'validate_failed';
@@ -548,11 +651,14 @@ export class ConsoleSession {
       return { ok: true, changes, restart_required: frame.json.result.restart_required === true, state: this.save };
     } catch (error) {
       if (this.ownsFlow(id) && this.save.phase === SAVE.validating) {
-        this.save = Object.assign({}, this.save, { phase: SAVE.failed, message: error && error.message ? error.message : 'validate_failed' });
+        this.save = Object.assign({}, this.save, { phase: SAVE.failed, message: error && (error.code || error.message) ? (error.code || error.message) : 'validate_failed' });
         this.emit();
       }
       if (!nested) this.endFlow(id);
-      return { ok: false, reason: error && error.message ? error.message : 'validate_failed', state: this.save };
+      const reason = error && (error.code || error.message) ? (error.code || error.message) : 'validate_failed';
+      const result = { ok: false, reason, state: this.save };
+      if (error && error.sent === false) result.sent = false;
+      return result;
     }
   }
 
@@ -571,7 +677,7 @@ export class ConsoleSession {
     this.emit();
     try {
       const validated = await this.validateDraft({ flowId: id, baseRevision });
-      if (!this.ownsFlow(id)) return { ok: false, reason: 'stale_generation', state: this.save };
+      if (!this.ownsFlow(id)) return { ok: false, reason: 'stale_generation', sent: false, state: this.save };
       if (!validated.ok) {
         this.endFlow(id);
         return validated;
@@ -584,23 +690,37 @@ export class ConsoleSession {
       }
       const changes = clone(validated.changes);
       const opId = newOpId();
-      const armed = armCommit(this.save, { baseRevision, changes, opId, sessionId });
+      const owner = this.captureSend(id);
+      const armed = armCommit(this.save, { baseRevision, changes, opId, sessionId: owner.sessionId });
       if (!armed.ok) {
         this.endFlow(id);
         return armed;
       }
-      this.save = Object.assign({}, armed.state, { deviceKey: key || armed.state.deviceKey, sessionId });
+      this.save = Object.assign({}, armed.state, { deviceKey: key || armed.state.deviceKey, sessionId: owner.sessionId });
       this.emit();
       let frame;
       try {
-        frame = await this.client.commit(changes, { baseRevision, opId });
+        frame = await this.sendWhenIdle(owner, (client) => this.dispatchCommit(client, owner, { id, opId, changes, baseRevision, key }));
       } catch (error) {
+        if (error && error.sent === false) {
+          if (this.ownsFlow(id) && this.generation === generation && this.save.phase !== SAVE.unknown) {
+            this.save = Object.assign({}, this.save, {
+              phase: SAVE.failed,
+              message: error.code || 'not_sent',
+              opId: null,
+              changes: null,
+            });
+            this.emit();
+          }
+          this.endFlow(id);
+          return { ok: false, reason: error.code || 'not_sent', sent: false, state: this.save };
+        }
         if (this.ownsFlow(id) && this.save.phase === SAVE.committing && this.save.opId === opId) {
           this.save = markUnknown(this.save, 'commit_failed');
           this.emit();
         }
         this.endFlow(id);
-        return { ok: false, reason: error && error.message ? error.message : 'commit_failed', state: this.save };
+        return { ok: false, reason: error && (error.code || error.message) ? (error.code || error.message) : 'commit_failed', state: this.save };
       }
       if (!this.ownsFlow(id) || this.save.phase !== SAVE.committing || this.save.opId !== opId) {
         this.endFlow(id);

@@ -1180,3 +1180,346 @@ test('R2-B confirmed read-back failure stays confirmed and a lost ack stays unkn
   assert.equal(recovered.ok, true);
   assert.equal(lostBox.session.save.message, 'confirmed_by_status');
 });
+
+function countCode(device, code) {
+  const seen = [];
+  const original = device.dispatch.bind(device);
+  device.dispatch = (frame, now) => {
+    seen.push(frame.code);
+    if (frame.code === CODE.PING && device.holdPing) return null;
+    return original(frame, now);
+  };
+  return seen;
+}
+
+test('validate waits for one background ping and then sends a single request', async () => {
+  const box = await online();
+  box.session.client.stopHeartbeat();
+  box.session.rpcAt = [];
+  const seen = countCode(box.device, CODE.CONFIG_VALIDATE);
+  box.device.holdPing = true;
+  assert.equal(box.session.editDraft('install.x_cm', 1).ok, true);
+  const ping = box.session.client.ping().catch((error) => error);
+  await micro();
+  assert.equal(box.session.client.pending != null, true);
+  const validate = box.session.validateDraft();
+  await micro();
+  assert.equal(seen.filter((code) => code === CODE.CONFIG_VALIDATE).length, 0);
+  assert.equal(box.session.save.phase, 'validating');
+  box.clock.advance(1000);
+  await micro();
+  const result = await validate;
+  const pingResult = await ping;
+  assert.equal(pingResult.message, 'timeout');
+  assert.equal(result.ok, true);
+  assert.equal(seen.filter((code) => code === CODE.CONFIG_VALIDATE).length, 1);
+  await box.session.stop();
+});
+
+test('validate sends nothing when the blocking RPC stays past its own deadline', async () => {
+  const box = await online();
+  box.session.client.stopHeartbeat();
+  box.session.rpcAt = [];
+  const seen = countCode(box.device, CODE.CONFIG_VALIDATE);
+  box.session.client.pending = { deadline: box.clock.now() + 30, timer: null };
+  assert.equal(box.session.editDraft('install.x_cm', 1).ok, true);
+  const validate = box.session.validateDraft();
+  await micro();
+  for (let step = 0; step < 4; step += 1) {
+    box.clock.advance(20);
+    await micro();
+  }
+  const result = await validate;
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'rpc_inflight');
+  assert.equal(result.state.phase, 'failed');
+  assert.equal(seen.filter((code) => code === CODE.CONFIG_VALIDATE).length, 0);
+  box.session.client.pending = null;
+  await box.session.stop();
+});
+
+test('save sends one commit after a background ping and does not mark it unknown', async () => {
+  const box = await online();
+  box.session.client.stopHeartbeat();
+  box.session.rpcAt = [];
+  const seen = countCode(box.device, CODE.CONFIG_COMMIT);
+  box.device.holdPing = true;
+  assert.equal(box.session.editDraft('install.x_cm', 1).ok, true);
+  const ping = box.session.client.ping().catch((error) => error);
+  await micro();
+  const commit = box.session.commitDraft();
+  await micro();
+  assert.equal(seen.filter((code) => code === CODE.CONFIG_COMMIT).length, 0);
+  box.clock.advance(1000);
+  await micro();
+  const result = await commit;
+  await ping;
+  assert.equal(result.ok, true);
+  assert.notEqual(box.session.save.phase, 'unknown');
+  assert.equal(seen.filter((code) => code === CODE.CONFIG_COMMIT).length, 1);
+  await box.session.stop();
+});
+
+function saveSnapshot(session) {
+  return { phase: session.save.phase, opId: session.save.opId, message: session.save.message };
+}
+
+function holdNextWait(session) {
+  let release = () => {};
+  let hold = false;
+  let entered = () => {};
+  const blocked = new Promise((resolve) => { entered = resolve; });
+  const wait = session.wait.bind(session);
+  session.wait = async (ms) => {
+    if (hold) {
+      hold = false;
+      entered();
+      await new Promise((resolve) => { release = resolve; });
+      return;
+    }
+    return wait(ms);
+  };
+  return { blocked, arm() { hold = true; }, release() { release(); } };
+}
+
+function trackedPeer(clock, id) {
+  const device = new SimulatedDevice({ profile: 'r60', clock });
+  const hello = device.helloResult.bind(device);
+  device.helloResult = (nonce) => {
+    const result = hello(nonce);
+    result.identity = Object.assign({}, result.identity, { device_id: id });
+    return result;
+  };
+  const commands = [];
+  const dispatch = device.dispatch.bind(device);
+  device.dispatch = (frame, now) => {
+    commands.push(frame.code);
+    if (frame.code === CODE.PING && device.holdPing) return null;
+    return dispatch(frame, now);
+  };
+  const transport = {
+    write(bytes) { device.ingest(bytes); },
+    onData() {},
+    close() { device.expire(); },
+    start() {},
+    device,
+  };
+  return { device, transport, commands };
+}
+
+function wireSession(clock) {
+  const session = new ConsoleSession({ clock, helloTimeout: 8000, rpcTimeout: 1000 });
+  session.clientFactory = (transport, extras) => {
+    const client = new ProtocolClient(transport, extras);
+    transport.device.onWire((bytes) => client.ingest(bytes));
+    return client;
+  };
+  return session;
+}
+
+test('save waits for a ping that starts after validation and still reads back once', async () => {
+  const box = await online();
+  box.session.client.stopHeartbeat();
+  box.session.rpcAt = [];
+  const seen = countCode(box.device, CODE.CONFIG_COMMIT);
+  const gate = holdNextWait(box.session);
+  let injected = false;
+  box.session.onChange = () => {
+    if (!injected && box.session.save.phase === 'committing') {
+      injected = true;
+      box.device.holdPing = true;
+      gate.arm();
+      box.session.client.ping().catch(() => {});
+    }
+  };
+  assert.equal(box.session.editDraft('install.x_cm', 7).ok, true);
+  const commit = box.session.commitDraft();
+  await gate.blocked;
+  assert.equal(seen.filter((code) => code === CODE.CONFIG_VALIDATE).length, 1);
+  assert.equal(seen.filter((code) => code === CODE.CONFIG_COMMIT).length, 0);
+  gate.release();
+  const result = await commit;
+  assert.equal(result.ok, true);
+  assert.equal(box.session.save.phase, 'persisted');
+  assert.equal(box.device.config['install.x_cm'], 7);
+  assert.equal(seen.filter((code) => code === CODE.CONFIG_COMMIT).length, 1);
+  assert.equal(box.device.writeCount, 1);
+  await box.session.stop();
+});
+
+test('a commit waiting on the RPC slot is not sent to the next device', async () => {
+  const clock = createClock(5000);
+  const session = wireSession(clock);
+  const first = trackedPeer(clock, 'device-a');
+  const second = trackedPeer(clock, 'device-b');
+  assert.equal((await session.attach(first.transport, { mode: 'simulation' })).ok, true);
+  session.client.stopHeartbeat();
+  session.rpcAt = [];
+  const gate = holdNextWait(session);
+  let injected = false;
+  session.onChange = () => {
+    if (!injected && session.save.phase === 'committing') {
+      injected = true;
+      first.device.holdPing = true;
+      gate.arm();
+      session.client.ping().catch(() => {});
+    }
+  };
+  assert.equal(session.editDraft('install.x_cm', 1).ok, true);
+  const old = session.commitDraft();
+  await gate.blocked;
+  assert.equal(first.commands.filter((code) => code === CODE.CONFIG_COMMIT).length, 0);
+  assert.equal(first.device.writeCount, 0);
+  await session.stop();
+  assert.equal((await session.attach(second.transport, { mode: 'simulation' })).ok, true);
+  session.client.stopHeartbeat();
+  const saved = saveSnapshot(session);
+  gate.release();
+  const outcome = await old;
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.sent, false);
+  assert.notEqual(outcome.reason, 'unknown');
+  assert.equal(first.commands.filter((code) => code === CODE.CONFIG_COMMIT).length, 0);
+  assert.equal(first.device.writeCount, 0);
+  assert.equal(second.commands.filter((code) => code === CODE.CONFIG_COMMIT).length, 0);
+  assert.equal(second.commands.filter((code) => code === CODE.CONFIG_VALIDATE).length, 0);
+  assert.equal(second.device.writeCount, 0);
+  assert.notEqual(saved.phase, 'unknown');
+  assert.equal(saved.opId, null);
+  assert.deepEqual(saveSnapshot(session), saved);
+  await session.stop();
+});
+
+test('a validate waiting on the RPC slot is not sent to the next device', async () => {
+  const clock = createClock(5000);
+  const session = wireSession(clock);
+  const first = trackedPeer(clock, 'device-a');
+  const second = trackedPeer(clock, 'device-b');
+  assert.equal((await session.attach(first.transport, { mode: 'simulation' })).ok, true);
+  session.client.stopHeartbeat();
+  session.rpcAt = [];
+  const gate = holdNextWait(session);
+  first.device.holdPing = true;
+  gate.arm();
+  session.client.ping().catch(() => {});
+  await micro();
+  assert.equal(session.editDraft('install.x_cm', 1).ok, true);
+  const old = session.validateDraft();
+  await gate.blocked;
+  assert.equal(first.commands.filter((code) => code === CODE.CONFIG_VALIDATE).length, 0);
+  await session.stop();
+  assert.equal((await session.attach(second.transport, { mode: 'simulation' })).ok, true);
+  session.client.stopHeartbeat();
+  const saved = saveSnapshot(session);
+  gate.release();
+  const outcome = await old;
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.sent, false);
+  assert.equal(second.commands.filter((code) => code === CODE.CONFIG_VALIDATE).length, 0);
+  assert.equal(second.device.writeCount, 0);
+  assert.deepEqual(saveSnapshot(session), saved);
+  await session.stop();
+});
+
+test('stopping while a commit is still waiting does not leave an unknown save', async () => {
+  const clock = createClock(5000);
+  const session = wireSession(clock);
+  const first = trackedPeer(clock, 'device-a');
+  assert.equal((await session.attach(first.transport, { mode: 'simulation' })).ok, true);
+  session.client.stopHeartbeat();
+  session.rpcAt = [];
+  const gate = holdNextWait(session);
+  let injected = false;
+  session.onChange = () => {
+    if (!injected && session.save.phase === 'committing') {
+      injected = true;
+      first.device.holdPing = true;
+      gate.arm();
+      session.client.ping().catch(() => {});
+    }
+  };
+  assert.equal(session.editDraft('install.x_cm', 1).ok, true);
+  const old = session.commitDraft();
+  await gate.blocked;
+  await session.stop();
+  gate.release();
+  const outcome = await old;
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.sent, false);
+  assert.notEqual(session.save.phase, 'unknown');
+  assert.equal(session.save.opId, null);
+  assert.equal(first.device.writeCount, 0);
+  assert.equal(first.commands.filter((code) => code === CODE.CONFIG_COMMIT).length, 0);
+});
+
+test('rehandshake while a commit is waiting does not send the old commit', async () => {
+  const box = await online();
+  box.session.client.stopHeartbeat();
+  box.session.rpcAt = [];
+  const seen = countCode(box.device, CODE.CONFIG_COMMIT);
+  const gate = holdNextWait(box.session);
+  let injected = false;
+  box.session.onChange = () => {
+    if (!injected && box.session.save.phase === 'committing') {
+      injected = true;
+      box.device.holdPing = true;
+      gate.arm();
+      box.session.client.ping().catch(() => {});
+    }
+  };
+  assert.equal(box.session.editDraft('install.x_cm', 4).ok, true);
+  const old = box.session.commitDraft();
+  await gate.blocked;
+  const again = await box.session.rehandshake();
+  assert.equal(again.ok, true);
+  box.session.client.stopHeartbeat();
+  const saved = saveSnapshot(box.session);
+  gate.release();
+  const outcome = await old;
+  assert.equal(outcome.sent, false);
+  assert.equal(box.device.writeCount, 0);
+  assert.equal(seen.filter((code) => code === CODE.CONFIG_COMMIT).length, 0);
+  assert.equal(box.session.flow, null);
+  assert.notEqual(saved.phase, 'unknown');
+  assert.equal(saved.opId, null);
+  assert.deepEqual(saveSnapshot(box.session), saved);
+  await box.session.stop();
+});
+
+test('a rate-limited validate retry does not continue on the next device', async () => {
+  const clock = createClock(5000);
+  const session = wireSession(clock);
+  const first = trackedPeer(clock, 'device-a');
+  const second = trackedPeer(clock, 'device-b');
+  const original = first.device.dispatch.bind(first.device);
+  let limited = true;
+  first.device.dispatch = (frame, now) => {
+    first.commands.push(frame.code);
+    if (limited && frame.code === CODE.CONFIG_VALIDATE) {
+      limited = false;
+      return first.device.make(frame, { ok: false, error: { code: 'RATE_LIMITED', message: 'slow', details: { retry_after_ms: 1000 } } });
+    }
+    if (frame.code === CODE.PING && first.device.holdPing) return null;
+    return original(frame, now);
+  };
+  assert.equal((await session.attach(first.transport, { mode: 'simulation' })).ok, true);
+  session.client.stopHeartbeat();
+  session.rpcAt = [];
+  const gate = holdNextWait(session);
+  gate.arm();
+  assert.equal(session.editDraft('install.x_cm', 1).ok, true);
+  const old = session.validateDraft();
+  await gate.blocked;
+  assert.equal(first.commands.filter((code) => code === CODE.CONFIG_VALIDATE).length, 1);
+  await session.stop();
+  assert.equal((await session.attach(second.transport, { mode: 'simulation' })).ok, true);
+  session.client.stopHeartbeat();
+  const saved = saveSnapshot(session);
+  gate.release();
+  const outcome = await old;
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.sent, false);
+  assert.equal(second.commands.filter((code) => code === CODE.CONFIG_VALIDATE).length, 0);
+  assert.deepEqual(saveSnapshot(session), saved);
+  await session.stop();
+});

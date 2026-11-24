@@ -6,6 +6,13 @@ import { encodeUtf8 } from './utf8.js';
 
 const MAX_EVENTS = 32;
 
+function unsentError(code) {
+  const error = new Error(code);
+  error.code = code;
+  error.sent = false;
+  return error;
+}
+
 export class ProtocolClient {
   constructor(transport, options = {}) {
     this.transport = transport;
@@ -172,7 +179,7 @@ export class ProtocolClient {
   }
 
   async hello(input) {
-    if (this.pending) throw new Error('rpc_inflight');
+    if (this.pending) throw unsentError('rpc_inflight');
     this.endSession();
     this.nextId = 1;
     const nonce = input.nonce;
@@ -188,9 +195,9 @@ export class ProtocolClient {
   async request(code, body, options = {}) {
     if (code !== CODE.HELLO && this.sessionExpired()) this.expireLocal();
     if (!this.sessionLive && code !== CODE.HELLO && this.lastResponseAt != null) {
-      throw new Error('session_expired');
+      throw unsentError('session_expired');
     }
-    if (this.pending) throw new Error('rpc_inflight');
+    if (this.pending) throw unsentError('rpc_inflight');
     const requestId = options.requestId ?? this.nextId++;
     const payload = encodeUtf8(JSON.stringify(body));
     const timeoutMs = options.timeoutMs ?? this.rpcTimeout;
@@ -232,8 +239,9 @@ export class ProtocolClient {
           wireSeq: this.wireSeq++,
           payload,
         });
-        if (!encoded.ok) throw new Error(encoded.error);
+        if (!encoded.ok) throw unsentError(encoded.error);
         await this.transport.write(encoded.wire);
+        slot.wrote = true;
       };
       slot.requestId = requestId;
       slot.code = code;
@@ -258,9 +266,15 @@ export class ProtocolClient {
 
   disconnect() {
     const pending = this.pending;
+    const wrote = pending?.wrote === true;
     this.dropSession();
     this.finishPending();
-    pending?.reject?.(new Error('disconnected'));
+    if (pending) {
+      const error = new Error('disconnected');
+      error.code = 'disconnected';
+      if (wrote) error.sent = true;
+      pending.reject(error);
+    }
   }
 
   async ping() {

@@ -299,7 +299,7 @@ function Config({ t, u, session, snap }) {
     {(snap.save.message === 'read_disconnected' || snap.save.message === 'config_read_failed') && <Banner>{t.readFailed}</Banner>}
     {snap.save.message === 'readback_diverged' && <Banner>{t.readbackDiverged}</Banner>}
     {snap.identity && <ConfigPanels t={t} u={u} session={session} snap={snap} locked={locked || conflicted}/>}
-    <p className="muted mt-4 text-sm" role="status">{u.statusValues[phase] || phase}</p>
+    <p className="muted mt-4 text-sm" role="status" data-save-phase={phase} data-save-message={snap.save.message || ''}>{u.statusValues[phase] || phase}{phase === 'failed' && snap.save.message ? ` · ${snap.save.message}` : ''}</p>
     {snap.fieldErrors._form && <p className="notice" role="alert">{snap.fieldErrors._form}</p>}
     {keys.length > 0 && <details className="soft-surface mt-4 p-3"><summary>{t.diff} · {keys.length}</summary><ul className="mt-2 space-y-1 text-sm break-all">{keys.map((key) => <li key={key}><code>{key}</code> → {JSON.stringify(changes[key])}</li>)}</ul></details>}
     <div className="mt-5 flex flex-wrap gap-2">
