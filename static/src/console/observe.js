@@ -142,6 +142,7 @@ export function targetRows(body, boundary) {
   });
 }
 
+// Orientation math only. Do not draw this as a measured room position.
 export function projectRange(rangeCm, install) {
   if (typeof rangeCm !== 'number' || !install) return null;
   return project1D(rangeCm, {

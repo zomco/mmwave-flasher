@@ -257,9 +257,9 @@ function Live({ t, u, snap, shown, rows, reading, paused, onPause, onResume, rec
     {paused && <p className="notice mt-4" role="status">{t.pausedView}</p>}
     {!paused && reading.historical && <p className="notice mt-4" role="status">{t.historical}</p>}
     <div className="mt-4 grid gap-4">
-      <div>{oneD && <div className="soft-surface mb-3 p-4"><RangeAxis rows={rows}/></div>}<RadarScene config={savedConfig(snap)} rows={rows} u={u}>
+      <div>{oneD ? <div className="soft-surface mb-3 p-4"><RangeAxis rows={rows}/><p className="muted mt-3 text-xs">{u.rangeOnly}</p><LiveMetrics reading={reading} rows={rows} model={snap.identity?.configured_model} language={u === presentation.zh ? 'zh' : 'en'} t={t}/></div> : <RadarScene config={savedConfig(snap)} rows={rows} u={u}>
         <LiveMetrics reading={reading} rows={rows} model={snap.identity?.configured_model} language={u === presentation.zh ? 'zh' : 'en'} t={t}/>
-      </RadarScene></div>
+      </RadarScene>}</div>
     </div>
   </div>;
 }

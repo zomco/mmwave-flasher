@@ -1,5 +1,12 @@
 import catalog from '../device-catalog.json' with { type: 'json' };
-export const radars = catalog.radars.filter((r) => r.status === 'Completed' && ['1D', '2D'].includes(r.dimension) && r.chipFamily === 'ESP32-C3');
+import candidates from '../candidate-catalog.json' with { type: 'json' };
+const hardware = (rows) => rows.filter((r) => ['1D', '2D'].includes(r.dimension) && r.chipFamily === 'ESP32-C3');
+export const radars = hardware(catalog.radars).filter((r) => r.status === 'Completed');
+export function previewRadars(candidate) {
+  if (candidate !== true) return radars;
+  const extra = hardware(candidates.radars).filter((r) => r.status === 'Testing' && !radars.some((live) => live.id === r.id));
+  return radars.concat(extra);
+}
 export const boards = catalog.boards.filter((b) => b.chipFamily === 'ESP32-C3' && b.uart.tx === 21 && b.uart.rx === 20);
 export const textFor = (value, language) => value?.[language] ?? value?.en ?? '';
 export function safeAssetPath(path) {
@@ -32,6 +39,14 @@ export function compatibleReleases(releases, radar, board) {
     return firmware ? [{ ...r, firmware }] : [];
   });
 }
+export function candidateReleases(releases, radar, board) {
+  if (!radar || !board || radar.status !== 'Testing' || radar.chipFamily !== board.chipFamily) return [];
+  return releases.flatMap((r) => {
+    if (r.channel !== 'local') return [];
+    const firmware = r.firmware.find((f) => f.radarId === radar.id && f.chipFamily === board.chipFamily && f.boardIds.includes(board.id));
+    return firmware ? [{ ...r, firmware }] : [];
+  });
+}
 export const defaultRelease = (releases) => releases.find((r) => r.channel === 'beta')?.id ?? '';
 export async function verifyManifest(release, base, signal) {
   const url = new URL(release.firmware.manifest, base);
@@ -41,7 +56,8 @@ export async function verifyManifest(release, base, signal) {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   const hash = Array.from(new Uint8Array(digest), (v) => v.toString(16).padStart(2, '0')).join('');
   if (hash !== release.firmware.manifestSha256) throw new Error('Manifest checksum mismatch');
-  const manifest = JSON.parse(new TextDecoder().decode(bytes));
+  let manifest;
+  try { manifest = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new Error('Invalid flash manifest'); }
   if (manifest.version !== (release.binaryVersion || release.version)) throw new Error('Firmware version mismatch');
   const build = manifest.builds?.find((b) => b.chipFamily === release.firmware.chipFamily);
   if (!build?.parts?.length || build.parts.some((p) => !safeAssetPath(p.path) || !Number.isInteger(p.offset) || p.offset < 0)) throw new Error('Invalid flash manifest');

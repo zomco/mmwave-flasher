@@ -1,0 +1,434 @@
+{
+  "schemaVersion": 1,
+  "radars": [
+    {
+      "id": "ld2450",
+      "name": "LD2450",
+      "dimension": "2D",
+      "status": "Testing",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2450-esp32c3.factory.yaml",
+      "image": "device-artwork/radar-placeholder.png",
+      "imageStatus": "placeholder",
+      "baudRate": 256000,
+      "power": null,
+      "description": {
+        "zh": "平面目标坐标与速度",
+        "en": "Plan-position targets and speed"
+      },
+      "range": null,
+      "detectionSpecs": {
+        "horizontalAngle": null,
+        "verticalAngle": null,
+        "rangeResolution": null,
+        "angleResolution": null,
+        "positionInterval": null
+      },
+      "specificationSource": null,
+      "specificationNote": {
+        "zh": "候选预览。检测距离、角度和分辨率尚未按手册逐项核验，不能当作产品规格。",
+        "en": "Candidate preview. Range, angle and resolution have not been checked against the manual and are not product specifications."
+      },
+      "limitations": {
+        "zh": "未发布固件，不能从安装器下载。未做身份核验前不要刷写。",
+        "en": "Unpublished firmware. The installer offers no download. Do not flash before identity is verified."
+      },
+      "powerNote": {
+        "zh": "供电与逻辑电平以实物和手册为准，此处不填写未核验数值。",
+        "en": "Supply and logic level follow the physical module and its manual. Unverified numbers are omitted."
+      },
+      "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2450",
+      "cardDocs": null
+    },
+    {
+      "id": "ld2451",
+      "name": "LD2451",
+      "dimension": "2D",
+      "status": "Testing",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2451-esp32c3.factory.yaml",
+      "image": "device-artwork/radar-placeholder.png",
+      "imageStatus": "placeholder",
+      "baudRate": 115200,
+      "power": null,
+      "description": {
+        "zh": "平面目标坐标与速度",
+        "en": "Plan-position targets and speed"
+      },
+      "range": null,
+      "detectionSpecs": {
+        "horizontalAngle": null,
+        "verticalAngle": null,
+        "rangeResolution": null,
+        "angleResolution": null,
+        "positionInterval": null
+      },
+      "specificationSource": null,
+      "specificationNote": {
+        "zh": "候选预览。检测距离、角度和分辨率尚未按手册逐项核验，不能当作产品规格。",
+        "en": "Candidate preview. Range, angle and resolution have not been checked against the manual and are not product specifications."
+      },
+      "limitations": {
+        "zh": "未发布固件，不能从安装器下载。未做身份核验前不要刷写。",
+        "en": "Unpublished firmware. The installer offers no download. Do not flash before identity is verified."
+      },
+      "powerNote": {
+        "zh": "供电与逻辑电平以实物和手册为准，此处不填写未核验数值。",
+        "en": "Supply and logic level follow the physical module and its manual. Unverified numbers are omitted."
+      },
+      "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2451",
+      "cardDocs": null
+    },
+    {
+      "id": "ld2452",
+      "name": "LD2452",
+      "dimension": "2D",
+      "status": "Testing",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2452-esp32c3.factory.yaml",
+      "image": "device-artwork/radar-placeholder.png",
+      "imageStatus": "placeholder",
+      "baudRate": 9600,
+      "power": null,
+      "description": {
+        "zh": "平面目标坐标与速度",
+        "en": "Plan-position targets and speed"
+      },
+      "range": null,
+      "detectionSpecs": {
+        "horizontalAngle": null,
+        "verticalAngle": null,
+        "rangeResolution": null,
+        "angleResolution": null,
+        "positionInterval": null
+      },
+      "specificationSource": null,
+      "specificationNote": {
+        "zh": "候选预览。检测距离、角度和分辨率尚未按手册逐项核验，不能当作产品规格。",
+        "en": "Candidate preview. Range, angle and resolution have not been checked against the manual and are not product specifications."
+      },
+      "limitations": {
+        "zh": "未发布固件，不能从安装器下载。未做身份核验前不要刷写。",
+        "en": "Unpublished firmware. The installer offers no download. Do not flash before identity is verified."
+      },
+      "powerNote": {
+        "zh": "供电与逻辑电平以实物和手册为准，此处不填写未核验数值。",
+        "en": "Supply and logic level follow the physical module and its manual. Unverified numbers are omitted."
+      },
+      "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2452",
+      "cardDocs": null
+    },
+    {
+      "id": "ld2453",
+      "name": "LD2453",
+      "dimension": "2D",
+      "status": "Testing",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2453-esp32c3.factory.yaml",
+      "image": "device-artwork/radar-placeholder.png",
+      "imageStatus": "placeholder",
+      "baudRate": 256000,
+      "power": null,
+      "description": {
+        "zh": "平面目标坐标与速度",
+        "en": "Plan-position targets and speed"
+      },
+      "range": null,
+      "detectionSpecs": {
+        "horizontalAngle": null,
+        "verticalAngle": null,
+        "rangeResolution": null,
+        "angleResolution": null,
+        "positionInterval": null
+      },
+      "specificationSource": null,
+      "specificationNote": {
+        "zh": "候选预览。检测距离、角度和分辨率尚未按手册逐项核验，不能当作产品规格。",
+        "en": "Candidate preview. Range, angle and resolution have not been checked against the manual and are not product specifications."
+      },
+      "limitations": {
+        "zh": "未发布固件，不能从安装器下载。未做身份核验前不要刷写。",
+        "en": "Unpublished firmware. The installer offers no download. Do not flash before identity is verified."
+      },
+      "powerNote": {
+        "zh": "供电与逻辑电平以实物和手册为准，此处不填写未核验数值。",
+        "en": "Supply and logic level follow the physical module and its manual. Unverified numbers are omitted."
+      },
+      "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2453",
+      "cardDocs": null
+    },
+    {
+      "id": "ld2454",
+      "name": "LD2454",
+      "dimension": "2D",
+      "status": "Testing",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2454-esp32c3.factory.yaml",
+      "image": "device-artwork/radar-placeholder.png",
+      "imageStatus": "placeholder",
+      "baudRate": 256000,
+      "power": null,
+      "description": {
+        "zh": "平面目标坐标与速度",
+        "en": "Plan-position targets and speed"
+      },
+      "range": null,
+      "detectionSpecs": {
+        "horizontalAngle": null,
+        "verticalAngle": null,
+        "rangeResolution": null,
+        "angleResolution": null,
+        "positionInterval": null
+      },
+      "specificationSource": null,
+      "specificationNote": {
+        "zh": "候选预览。检测距离、角度和分辨率尚未按手册逐项核验，不能当作产品规格。",
+        "en": "Candidate preview. Range, angle and resolution have not been checked against the manual and are not product specifications."
+      },
+      "limitations": {
+        "zh": "未发布固件，不能从安装器下载。未做身份核验前不要刷写。",
+        "en": "Unpublished firmware. The installer offers no download. Do not flash before identity is verified."
+      },
+      "powerNote": {
+        "zh": "供电与逻辑电平以实物和手册为准，此处不填写未核验数值。",
+        "en": "Supply and logic level follow the physical module and its manual. Unverified numbers are omitted."
+      },
+      "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2454",
+      "cardDocs": null
+    },
+    {
+      "id": "ld2410b",
+      "name": "LD2410B",
+      "dimension": "1D",
+      "status": "Testing",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2410b-esp32c3.factory.yaml",
+      "image": "device-artwork/radar-placeholder.png",
+      "imageStatus": "placeholder",
+      "baudRate": 256000,
+      "power": null,
+      "description": {
+        "zh": "目标检测与径向距离",
+        "en": "Target detection and radial distance"
+      },
+      "range": null,
+      "detectionSpecs": {
+        "horizontalAngle": null,
+        "verticalAngle": null,
+        "rangeResolution": null,
+        "angleResolution": null,
+        "positionInterval": null
+      },
+      "specificationSource": null,
+      "specificationNote": {
+        "zh": "候选预览。检测距离、角度和分辨率尚未按手册逐项核验，不能当作产品规格。",
+        "en": "Candidate preview. Range, angle and resolution have not been checked against the manual and are not product specifications."
+      },
+      "limitations": {
+        "zh": "未发布固件，不能从安装器下载。未做身份核验前不要刷写。",
+        "en": "Unpublished firmware. The installer offers no download. Do not flash before identity is verified."
+      },
+      "powerNote": {
+        "zh": "供电与逻辑电平以实物和手册为准，此处不填写未核验数值。",
+        "en": "Supply and logic level follow the physical module and its manual. Unverified numbers are omitted."
+      },
+      "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2410b",
+      "cardDocs": null
+    },
+    {
+      "id": "ld2410c",
+      "name": "LD2410C",
+      "dimension": "1D",
+      "status": "Testing",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2410c-esp32c3.factory.yaml",
+      "image": "device-artwork/radar-placeholder.png",
+      "imageStatus": "placeholder",
+      "baudRate": 256000,
+      "power": null,
+      "description": {
+        "zh": "目标检测与径向距离",
+        "en": "Target detection and radial distance"
+      },
+      "range": null,
+      "detectionSpecs": {
+        "horizontalAngle": null,
+        "verticalAngle": null,
+        "rangeResolution": null,
+        "angleResolution": null,
+        "positionInterval": null
+      },
+      "specificationSource": null,
+      "specificationNote": {
+        "zh": "候选预览。检测距离、角度和分辨率尚未按手册逐项核验，不能当作产品规格。",
+        "en": "Candidate preview. Range, angle and resolution have not been checked against the manual and are not product specifications."
+      },
+      "limitations": {
+        "zh": "未发布固件，不能从安装器下载。未做身份核验前不要刷写。",
+        "en": "Unpublished firmware. The installer offers no download. Do not flash before identity is verified."
+      },
+      "powerNote": {
+        "zh": "供电与逻辑电平以实物和手册为准，此处不填写未核验数值。",
+        "en": "Supply and logic level follow the physical module and its manual. Unverified numbers are omitted."
+      },
+      "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2410c",
+      "cardDocs": null
+    },
+    {
+      "id": "ld2411s",
+      "name": "LD2411S",
+      "dimension": "1D",
+      "status": "Testing",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2411s-esp32c3.factory.yaml",
+      "image": "device-artwork/radar-placeholder.png",
+      "imageStatus": "placeholder",
+      "baudRate": 256000,
+      "power": null,
+      "description": {
+        "zh": "目标检测与径向距离",
+        "en": "Target detection and radial distance"
+      },
+      "range": null,
+      "detectionSpecs": {
+        "horizontalAngle": null,
+        "verticalAngle": null,
+        "rangeResolution": null,
+        "angleResolution": null,
+        "positionInterval": null
+      },
+      "specificationSource": null,
+      "specificationNote": {
+        "zh": "候选预览。检测距离、角度和分辨率尚未按手册逐项核验，不能当作产品规格。",
+        "en": "Candidate preview. Range, angle and resolution have not been checked against the manual and are not product specifications."
+      },
+      "limitations": {
+        "zh": "未发布固件，不能从安装器下载。未做身份核验前不要刷写。",
+        "en": "Unpublished firmware. The installer offers no download. Do not flash before identity is verified."
+      },
+      "powerNote": {
+        "zh": "供电与逻辑电平以实物和手册为准，此处不填写未核验数值。",
+        "en": "Supply and logic level follow the physical module and its manual. Unverified numbers are omitted."
+      },
+      "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2411s",
+      "cardDocs": null
+    },
+    {
+      "id": "ld2412",
+      "name": "LD2412",
+      "dimension": "1D",
+      "status": "Testing",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2412-esp32c3.factory.yaml",
+      "image": "device-artwork/radar-placeholder.png",
+      "imageStatus": "placeholder",
+      "baudRate": 115200,
+      "power": null,
+      "description": {
+        "zh": "目标检测与径向距离",
+        "en": "Target detection and radial distance"
+      },
+      "range": null,
+      "detectionSpecs": {
+        "horizontalAngle": null,
+        "verticalAngle": null,
+        "rangeResolution": null,
+        "angleResolution": null,
+        "positionInterval": null
+      },
+      "specificationSource": null,
+      "specificationNote": {
+        "zh": "候选预览。检测距离、角度和分辨率尚未按手册逐项核验，不能当作产品规格。",
+        "en": "Candidate preview. Range, angle and resolution have not been checked against the manual and are not product specifications."
+      },
+      "limitations": {
+        "zh": "未发布固件，不能从安装器下载。未做身份核验前不要刷写。",
+        "en": "Unpublished firmware. The installer offers no download. Do not flash before identity is verified."
+      },
+      "powerNote": {
+        "zh": "供电与逻辑电平以实物和手册为准，此处不填写未核验数值。",
+        "en": "Supply and logic level follow the physical module and its manual. Unverified numbers are omitted."
+      },
+      "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2412",
+      "cardDocs": null
+    },
+    {
+      "id": "ld2420",
+      "name": "LD2420",
+      "dimension": "1D",
+      "status": "Testing",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2420-esp32c3.factory.yaml",
+      "image": "device-artwork/radar-placeholder.png",
+      "imageStatus": "placeholder",
+      "baudRate": 115200,
+      "power": null,
+      "description": {
+        "zh": "目标检测与径向距离",
+        "en": "Target detection and radial distance"
+      },
+      "range": null,
+      "detectionSpecs": {
+        "horizontalAngle": null,
+        "verticalAngle": null,
+        "rangeResolution": null,
+        "angleResolution": null,
+        "positionInterval": null
+      },
+      "specificationSource": null,
+      "specificationNote": {
+        "zh": "候选预览。检测距离、角度和分辨率尚未按手册逐项核验，不能当作产品规格。",
+        "en": "Candidate preview. Range, angle and resolution have not been checked against the manual and are not product specifications."
+      },
+      "limitations": {
+        "zh": "未发布固件，不能从安装器下载。未做身份核验前不要刷写。",
+        "en": "Unpublished firmware. The installer offers no download. Do not flash before identity is verified."
+      },
+      "powerNote": {
+        "zh": "供电与逻辑电平以实物和手册为准，此处不填写未核验数值。",
+        "en": "Supply and logic level follow the physical module and its manual. Unverified numbers are omitted."
+      },
+      "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2420",
+      "cardDocs": null
+    },
+    {
+      "id": "rd03e",
+      "name": "RD03E",
+      "dimension": "1D",
+      "status": "Testing",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/rd03e-esp32c3.factory.yaml",
+      "image": "device-artwork/radar-placeholder.png",
+      "imageStatus": "placeholder",
+      "baudRate": 256000,
+      "power": null,
+      "description": {
+        "zh": "目标检测与径向距离",
+        "en": "Target detection and radial distance"
+      },
+      "range": null,
+      "detectionSpecs": {
+        "horizontalAngle": null,
+        "verticalAngle": null,
+        "rangeResolution": null,
+        "angleResolution": null,
+        "positionInterval": null
+      },
+      "specificationSource": null,
+      "specificationNote": {
+        "zh": "候选预览。检测距离、角度和分辨率尚未按手册逐项核验，不能当作产品规格。",
+        "en": "Candidate preview. Range, angle and resolution have not been checked against the manual and are not product specifications."
+      },
+      "limitations": {
+        "zh": "未发布固件，不能从安装器下载。未做身份核验前不要刷写。",
+        "en": "Unpublished firmware. The installer offers no download. Do not flash before identity is verified."
+      },
+      "powerNote": {
+        "zh": "供电与逻辑电平以实物和手册为准，此处不填写未核验数值。",
+        "en": "Supply and logic level follow the physical module and its manual. Unverified numbers are omitted."
+      },
+      "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/rd03e",
+      "cardDocs": null
+    }
+  ]
+}

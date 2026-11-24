@@ -50,6 +50,7 @@ export class ConsoleSession {
     this.configItems = [];
     this.configRevision = null;
     this.draft = null;
+    this.draftModel = null;
     this.edited = Object.create(null);
     this.incomingConfig = null;
     this.fieldErrors = {};
@@ -236,6 +237,14 @@ export class ConsoleSession {
       this.layers.radar = 'waiting_first_frame';
       this.connectedAt = this.now();
       this.save = rememberDevice(this.save, Object.assign({}, this.identity, { boot_id: this.bootId }), this.sessionId);
+      const model = this.identity.configured_model;
+      if (this.draftModel && model && this.draftModel !== model) {
+        this.draft = null;
+        this.draftModel = null;
+        this.edited = Object.create(null);
+        this.incomingConfig = null;
+        this.fieldErrors = {};
+      }
       await this.loadCapabilities();
       const config = await this.readConfig(null);
       if (!config.ok && config.reason !== 'pending_save') throw new Error(config.reason || 'config_read_failed');
@@ -1146,6 +1155,12 @@ export class ConsoleSession {
     if (this.detach) {
       try { this.detach(); } catch (error) { /* ignore */ }
     }
+    this.capabilities = [];
+    this.capRevision = null;
+    this.configItems = [];
+    this.configRevision = null;
+    this.incomingConfig = null;
+    this.fieldErrors = {};
     this.clearWifiTimer();
     if (this.wifi) this.wifi = Object.assign({}, this.wifi, { current: false, historical: true });
     this.wifiTask = null;
@@ -1229,6 +1244,7 @@ export class ConsoleSession {
     this.configItems = items;
     this.configRevision = revision;
     this.draft = Object.fromEntries(items.map((item) => [item.key, clone(item.value)]));
+    this.draftModel = this.identity?.configured_model || this.draftModel;
     this.edited = Object.create(null);
     this.incomingConfig = null;
     this.fieldErrors = {};
