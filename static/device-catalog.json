@@ -61,8 +61,8 @@
       "baudRate": 256000,
       "power": null,
       "description": {
-        "zh": "人体存在与多目标位置追踪",
-        "en": "Presence and multi-target position tracking"
+        "zh": "平面目标坐标与速度",
+        "en": "Plan-position targets and speed"
       },
       "range": null,
       "detectionSpecs": {
@@ -70,19 +70,16 @@
         "verticalAngle": null,
         "rangeResolution": null,
         "angleResolution": null,
-        "positionInterval": {
-          "zh": "按帧",
-          "en": "per frame"
-        }
+        "positionInterval": null
       },
       "specificationSource": null,
       "specificationNote": {
-        "zh": "草案条目：检测参数引用 README 状态表（6 m，方位 ±60°，俯仰 ±35°），发布前需补设备图与手册引用； baudRate 256000 与固件配置一致。",
-        "en": "Draft entry: detection figures follow the README status table (6 m, azimuth ±60°, elevation ±35°); device artwork and a manual reference are needed before publishing. baudRate 256000 matches the firmware configuration."
+        "zh": "相关参数尚未核验，显示未知。",
+        "en": "The related figures have not been verified and are shown as unknown."
       },
       "limitations": {
-        "zh": "候选条目：单人目标；现场验证范围见 MM-C8 报告。",
-        "en": "Candidate entry: single target; the verified field scope is documented in the MM-C8 report."
+        "zh": "本轮仅验证单人场景，多目标场景未专项验证。",
+        "en": "This round only verified a single-person scenario; multi-target scenarios were not specifically verified."
       },
       "powerNote": {
         "zh": "供电与逻辑电平以实物和手册为准，此处不填写未核验数值。",
@@ -147,10 +144,5 @@
         "rx": 20
       }
     }
-  ],
-  "_draft": {
-    "proposedBy": "MM-C10-R1",
-    "pendingMaintainerApproval": true,
-    "note": "LD2450 status is a PROPOSED Completed; the production catalog is unchanged."
-  }
+  ]
 }
