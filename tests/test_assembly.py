@@ -24,6 +24,14 @@ class AssemblyTests(unittest.TestCase):
         r.write(self.build / 'manifest.json', self.manifest)
         (self.build / 'factory.bin').write_bytes(b'factory')
         (self.build / 'ota.bin').write_bytes(b'ota')
+        # The catalog now lists LD2450 as Completed: every packaged release
+        # bundles both models.
+        self.ld2450_build = self.root / 'build/ld2450-ESP32-C3'
+        self.ld2450_build.mkdir(parents=True)
+        self.ld2450_manifest = {'name': 'mmwave.ld2450', 'version': self.version, 'builds': [{'chipFamily': 'ESP32-C3', 'parts': [{'path': 'factory.bin', 'offset': 0}], 'ota': {'path': 'ota.bin', 'md5': r.firmware.hashlib.md5(b'ld2450-ota').hexdigest()}}]}
+        r.write(self.ld2450_build / 'manifest.json', self.ld2450_manifest)
+        (self.ld2450_build / 'factory.bin').write_bytes(b'ld2450-factory')
+        (self.ld2450_build / 'ota.bin').write_bytes(b'ld2450-ota')
 
     def package(self):
         dest = self.root / 'alpha'
@@ -80,7 +88,8 @@ class AssemblyTests(unittest.TestCase):
         self.assertEqual(releases_all['releases'][1]['channel'], 'alpha')
         # Beta generates stable OTA alias and models.json
         models = r.read(site_all / 'models.json')
-        self.assertEqual(models, [{'id': 'r60abd1-ESP32-C3', 'manifest': 'r60abd1-ESP32-C3/manifest.json'}])
+        self.assertEqual(models, [{'id': 'ld2450-ESP32-C3', 'manifest': 'ld2450-ESP32-C3/manifest.json'},
+                                  {'id': 'r60abd1-ESP32-C3', 'manifest': 'r60abd1-ESP32-C3/manifest.json'}])
         self.assertTrue((site_all / 'r60abd1-ESP32-C3' / 'factory.bin').exists())
         self.assertEqual((site_all / 'r60abd1-ESP32-C3' / 'factory.bin').read_bytes(), b'factory')
 
@@ -89,14 +98,20 @@ class AssemblyTests(unittest.TestCase):
         beta1, beta2 = self.root / 'beta1', self.root / 'beta2'
         r.firmware.promote(alpha, beta1, 'v1.0.0-beta.1', 'hardware passed')
         self.manifest['version'] = 'v1.0.0-alpha.2'
+        self.ld2450_manifest['version'] = 'v1.0.0-alpha.2'
         r.write(self.build / 'manifest.json', self.manifest)
+        r.write(self.ld2450_build / 'manifest.json', self.ld2450_manifest)
         (self.build / 'factory.bin').write_bytes(b'tested-second-factory')
+        (self.ld2450_build / 'factory.bin').write_bytes(b'ld2450-second-factory')
         second = self.root / 'second'
         r.firmware.package(self.root / 'build', second, 'v1.0.0-alpha.2', 'b' * 40, '2026.9.0')
         r.firmware.promote(second, beta2, 'v1.0.0-beta.2', 'second hardware passed')
         self.manifest['version'] = 'v1.0.0-alpha.3'
+        self.ld2450_manifest['version'] = 'v1.0.0-alpha.3'
         r.write(self.build / 'manifest.json', self.manifest)
+        r.write(self.ld2450_build / 'manifest.json', self.ld2450_manifest)
         (self.build / 'factory.bin').write_bytes(b'UNTESTED-third-factory')
+        (self.ld2450_build / 'factory.bin').write_bytes(b'UNTESTED-third-ld2450')
         third = self.root / 'third'
         r.firmware.package(self.root / 'build', third, 'v1.0.0-alpha.3', 'c' * 40, '2026.9.0')
         bundles = {r.read(d / 'release.json')['version']: d for d in (beta1, beta2, third)}
