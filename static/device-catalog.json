@@ -87,6 +87,45 @@
       },
       "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2450",
       "cardDocs": null
+    },
+    {
+      "id": "ld2410c",
+      "name": "LD2410C",
+      "dimension": "1D",
+      "status": "Completed",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2410c-esp32c3.factory.yaml",
+      "image": "device-artwork/radar-placeholder.png",
+      "imageStatus": "placeholder",
+      "baudRate": 256000,
+      "power": null,
+      "description": {
+        "zh": "1D 存在检测与径向距离（单目标）；卡片显示 1D 距离圆弧与真实不可用/未知状态",
+        "en": "1D presence and radial distance (single target); card renders a 1D range arc and explicit unavailable/unknown states"
+      },
+      "range": null,
+      "detectionSpecs": {
+        "horizontalAngle": null,
+        "verticalAngle": null,
+        "rangeResolution": null,
+        "angleResolution": null,
+        "positionInterval": null
+      },
+      "specificationSource": null,
+      "specificationNote": {
+        "zh": "主手册 PDF 原始页码与供电细节未在本阶段逐页核验，检测指标表暂保持未知；组件文档与固件默认按 256000 bps、1D 径向距离与单目标接入。",
+        "en": "Manual PDF page citations and full electrical limits were not audited page-by-page here and stay Unknown; the firmware integrates 1D presence and radial distance at 256000 bps."
+      },
+      "limitations": {
+        "zh": "1D 单目标模型：仅输出存在、运动状态与径向距离，无 MWCP 可写安装/边界/区域配置（相关控制见 ESPHome/HA 实体）。默认网页串口配网依赖固件是否支持 Wi-Fi 扫描；当扫描返回 UNSUPPORTED 时控制台不提供手填 SSID 输入框（可用已验证的 MWCP 维护工具配网，或尝试默认已启用的备援热点 http://192.168.4.1 / BLE Improv，但这两种备援尚未经本轮实机测试）。HA 卡片需使用包含未知状态修复的新版卡片；精度、BLE、长测与多目标均未专项验证。",
+        "en": "1D single-target model: outputs presence, motion state, and radial distance without writable MWCP pose/boundary/area config (use ESPHome/HA entities instead). Web serial Wi-Fi provisioning relies on firmware scan support; when wifi.scan returns UNSUPPORTED the console offers no manual SSID input box (use the verified MWCP maintenance tool, or the configured http://192.168.4.1 fallback AP / BLE Improv, neither hardware-tested on LD2410C here). Requires a newer mmwave-card release with the presence unknown/unavailable fix; accuracy, BLE, soak, and multi-target are not claimed."
+      },
+      "powerNote": {
+        "zh": "供电与逻辑电平以实物和官方手册为准，此处不填写未核验数值；切勿将 5V 与 3V3 同时接入雷达。",
+        "en": "Supply and logic level follow the physical module and official manual; unverified figures are omitted. Never connect both 5V and 3V3 to the radar supply."
+      },
+      "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2410c",
+      "cardDocs": "https://github.com/zomco/mmwave-card/tree/main/docs/ld2410c"
     }
   ],
   "boards": [

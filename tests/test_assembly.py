@@ -12,31 +12,71 @@ spec = importlib.util.spec_from_file_location('assemble', ROOT / 'scripts/assemb
 r = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(r)
 
+PROJECT_NAMES = {
+    'r60abd1': 'R60ABD1',
+    'ld2450': 'mmwave.ld2450',
+    'ld2410c': 'mmwave.ld2410c',
+}
+
+
+def initial_factory_bytes(model_id):
+    return b'factory' if model_id == 'r60abd1' else f'{model_id}-factory'.encode('ascii')
+
+
+def initial_ota_bytes(model_id):
+    return b'ota' if model_id == 'r60abd1' else f'{model_id}-ota'.encode('ascii')
+
+
 class AssemblyTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.build = self.root / 'build/r60abd1-ESP32-C3'
-        self.build.mkdir(parents=True)
         self.version = 'v1.0.0-alpha.1'
-        self.manifest = {'name': 'R60ABD1', 'version': self.version, 'builds': [{'chipFamily': 'ESP32-C3', 'parts': [{'path': 'factory.bin', 'offset': 0}], 'ota': {'path': 'ota.bin', 'md5': r.firmware.hashlib.md5(b'ota').hexdigest()}}]}
-        r.write(self.build / 'manifest.json', self.manifest)
-        (self.build / 'factory.bin').write_bytes(b'factory')
-        (self.build / 'ota.bin').write_bytes(b'ota')
-        # The catalog now lists LD2450 as Completed: every packaged release
-        # bundles both models.
-        self.ld2450_build = self.root / 'build/ld2450-ESP32-C3'
-        self.ld2450_build.mkdir(parents=True)
-        self.ld2450_manifest = {'name': 'mmwave.ld2450', 'version': self.version, 'builds': [{'chipFamily': 'ESP32-C3', 'parts': [{'path': 'factory.bin', 'offset': 0}], 'ota': {'path': 'ota.bin', 'md5': r.firmware.hashlib.md5(b'ld2450-ota').hexdigest()}}]}
-        r.write(self.ld2450_build / 'manifest.json', self.ld2450_manifest)
-        (self.ld2450_build / 'factory.bin').write_bytes(b'ld2450-factory')
-        (self.ld2450_build / 'ota.bin').write_bytes(b'ld2450-ota')
+        firmware_models, _ = r.firmware.catalog()
+        storefront_models, _ = r.catalog()
+        self.target_ids = [m['id'] for m in firmware_models]
+        storefront_ids = [m['id'] for m in storefront_models]
+        self.assertGreaterEqual(len(self.target_ids), 2)
+        self.assertEqual(len(self.target_ids), len(set(self.target_ids)))
+        self.assertEqual(storefront_ids, self.target_ids)
+        self.assertTrue({'r60abd1', 'ld2450'}.issubset(self.target_ids))
+        if 'ld2410c' in self.target_ids:
+            self.assertEqual(self.target_ids, ['r60abd1', 'ld2450', 'ld2410c'])
 
-    def package(self):
-        dest = self.root / 'alpha'
-        r.firmware.package(self.root / 'build', dest, self.version, 'a' * 40, '2026.9.0')
-        return dest
+        self.manifests = {}
+        self.artifacts = self._write_build_set(self.version, factory_fn=initial_factory_bytes, ota_fn=initial_ota_bytes)
+
+    def _build_dir(self, model_id):
+        return self.root / 'build' / f'{model_id}-ESP32-C3'
+
+    def _write_build_set(self, version, *, factory_fn, ota_fn=None):
+        written = {}
+        for model_id in self.target_ids:
+            build_dir = self._build_dir(model_id)
+            build_dir.mkdir(parents=True, exist_ok=True)
+            factory_bytes = factory_fn(model_id)
+            ota_bytes = ota_fn(model_id) if ota_fn is not None else self.artifacts[model_id]['ota']
+            manifest = {
+                'name': PROJECT_NAMES.get(model_id, f'mmwave.{model_id}'),
+                'version': version,
+                'builds': [{
+                    'chipFamily': 'ESP32-C3',
+                    'parts': [{'path': 'factory.bin', 'offset': 0}],
+                    'ota': {'path': 'ota.bin', 'md5': r.firmware.hashlib.md5(ota_bytes).hexdigest()},
+                }],
+            }
+            self.manifests[model_id] = manifest
+            r.write(build_dir / 'manifest.json', manifest)
+            (build_dir / 'factory.bin').write_bytes(factory_bytes)
+            (build_dir / 'ota.bin').write_bytes(ota_bytes)
+            written[model_id] = {'factory': factory_bytes, 'ota': ota_bytes}
+        return written
+
+    def package(self, dest=None, version=None, commit='a' * 40, esphome='2026.9.0'):
+        target_dest = dest or (self.root / 'alpha')
+        r.firmware.package(self.root / 'build', target_dest, version or self.version, commit, esphome)
+        return target_dest
 
     def test_assemble_empty_history_drops_legacy_index_without_contacting_pages(self):
         output = self.root / 'site'
@@ -67,9 +107,12 @@ class AssemblyTests(unittest.TestCase):
         releases_data = r.read(site_alpha / 'releases.json')
         self.assertEqual(len(releases_data['releases']), 1)
         self.assertEqual(releases_data['releases'][0]['channel'], 'alpha')
+        self.assertEqual([item['radarId'] for item in releases_data['releases'][0]['firmware']], self.target_ids)
         self.assertEqual(r.read(site_alpha / 'models.json'), [])
-        self.assertFalse((site_alpha / 'r60abd1-ESP32-C3').exists())
-        self.assertTrue((site_alpha / 'firmware' / self.version / 'r60abd1-ESP32-C3' / 'manifest.json').exists())
+        for model_id in self.target_ids:
+            folder = f'{model_id}-ESP32-C3'
+            self.assertFalse((site_alpha / folder).exists())
+            self.assertTrue((site_alpha / 'firmware' / self.version / folder / 'manifest.json').exists())
 
         # Promote to Beta
         beta = self.root / 'beta'
@@ -88,32 +131,36 @@ class AssemblyTests(unittest.TestCase):
         self.assertEqual(releases_all['releases'][1]['channel'], 'alpha')
         # Beta generates stable OTA alias and models.json
         models = r.read(site_all / 'models.json')
-        self.assertEqual(models, [{'id': 'ld2450-ESP32-C3', 'manifest': 'ld2450-ESP32-C3/manifest.json'},
-                                  {'id': 'r60abd1-ESP32-C3', 'manifest': 'r60abd1-ESP32-C3/manifest.json'}])
-        self.assertTrue((site_all / 'r60abd1-ESP32-C3' / 'factory.bin').exists())
-        self.assertEqual((site_all / 'r60abd1-ESP32-C3' / 'factory.bin').read_bytes(), b'factory')
+        self.assertEqual(
+            models,
+            [{'id': f'{model_id}-ESP32-C3', 'manifest': f'{model_id}-ESP32-C3/manifest.json'} for model_id in sorted(self.target_ids)],
+        )
+        for model_id in self.target_ids:
+            folder = f'{model_id}-ESP32-C3'
+            self.assertEqual((site_all / folder / 'factory.bin').read_bytes(), self.artifacts[model_id]['factory'])
+            self.assertEqual((site_all / folder / 'ota.bin').read_bytes(), self.artifacts[model_id]['ota'])
+            self.assertEqual(r.read(site_all / folder / 'manifest.json')['version'], self.version)
 
     def test_history_keeps_versions_and_only_latest_beta_updates_ota(self):
         alpha = self.package()
         beta1, beta2 = self.root / 'beta1', self.root / 'beta2'
         r.firmware.promote(alpha, beta1, 'v1.0.0-beta.1', 'hardware passed')
-        self.manifest['version'] = 'v1.0.0-alpha.2'
-        self.ld2450_manifest['version'] = 'v1.0.0-alpha.2'
-        r.write(self.build / 'manifest.json', self.manifest)
-        r.write(self.ld2450_build / 'manifest.json', self.ld2450_manifest)
-        (self.build / 'factory.bin').write_bytes(b'tested-second-factory')
-        (self.ld2450_build / 'factory.bin').write_bytes(b'ld2450-second-factory')
-        second = self.root / 'second'
-        r.firmware.package(self.root / 'build', second, 'v1.0.0-alpha.2', 'b' * 40, '2026.9.0')
+
+        second_artifacts = self._write_build_set(
+            'v1.0.0-alpha.2',
+            factory_fn=lambda m: b'tested-second-factory' if m == 'r60abd1' else f'{m}-second-factory'.encode('ascii'),
+            ota_fn=lambda m: f'{m}-second-ota'.encode('ascii'),
+        )
+        second = self.package(self.root / 'second', 'v1.0.0-alpha.2', 'b' * 40)
         r.firmware.promote(second, beta2, 'v1.0.0-beta.2', 'second hardware passed')
-        self.manifest['version'] = 'v1.0.0-alpha.3'
-        self.ld2450_manifest['version'] = 'v1.0.0-alpha.3'
-        r.write(self.build / 'manifest.json', self.manifest)
-        r.write(self.ld2450_build / 'manifest.json', self.ld2450_manifest)
-        (self.build / 'factory.bin').write_bytes(b'UNTESTED-third-factory')
-        (self.ld2450_build / 'factory.bin').write_bytes(b'UNTESTED-third-ld2450')
-        third = self.root / 'third'
-        r.firmware.package(self.root / 'build', third, 'v1.0.0-alpha.3', 'c' * 40, '2026.9.0')
+
+        third_artifacts = self._write_build_set(
+            'v1.0.0-alpha.3',
+            factory_fn=lambda m: b'UNTESTED-third-factory' if m == 'r60abd1' else f'UNTESTED-third-{m}'.encode('ascii'),
+            ota_fn=lambda m: f'UNTESTED-third-{m}-ota'.encode('ascii'),
+        )
+        third = self.package(self.root / 'third', 'v1.0.0-alpha.3', 'c' * 40)
+
         bundles = {r.read(d / 'release.json')['version']: d for d in (beta1, beta2, third)}
         history = [{'tag_name': tag, 'draft': False, 'published_at': f'2026-10-{10 + i:02d}T10:00:00Z',
                     'assets': [{'name': n} for n in ('release.json', 'firmware-bundle.zip')]}
@@ -125,6 +172,14 @@ class AssemblyTests(unittest.TestCase):
         with patch.object(r, 'gh', return_value=json.dumps(history)), patch.object(r, 'download_release', side_effect=download):
             r.assemble('owner/repo', output)
         self.assertEqual(len(r.read(output / 'releases.json')['releases']), 3)
-        self.assertEqual((output / 'r60abd1-ESP32-C3/factory.bin').read_bytes(), b'tested-second-factory')
-        self.assertEqual(r.read(output / 'r60abd1-ESP32-C3/manifest.json')['version'], 'v1.0.0-alpha.2')
-        self.assertTrue((output / 'firmware/v1.0.0-alpha.3/r60abd1-ESP32-C3/factory.bin').exists())
+        self.assertEqual(
+            r.read(output / 'models.json'),
+            [{'id': f'{model_id}-ESP32-C3', 'manifest': f'{model_id}-ESP32-C3/manifest.json'} for model_id in sorted(self.target_ids)],
+        )
+        for model_id in self.target_ids:
+            folder = f'{model_id}-ESP32-C3'
+            self.assertEqual((output / folder / 'factory.bin').read_bytes(), second_artifacts[model_id]['factory'])
+            self.assertEqual((output / folder / 'ota.bin').read_bytes(), second_artifacts[model_id]['ota'])
+            self.assertEqual(r.read(output / folder / 'manifest.json')['version'], 'v1.0.0-alpha.2')
+            self.assertEqual((output / 'firmware/v1.0.0-alpha.3' / folder / 'factory.bin').read_bytes(), third_artifacts[model_id]['factory'])
+            self.assertTrue((output / 'firmware/v1.0.0-beta.1' / folder / 'manifest.json').exists())
