@@ -16,6 +16,7 @@ PROJECT_NAMES = {
     'r60abd1': 'R60ABD1',
     'ld2450': 'mmwave.ld2450',
     'ld2410c': 'mmwave.ld2410c',
+    'ld2410b': 'mmwave.ld2410b',
 }
 
 
@@ -40,9 +41,9 @@ class AssemblyTests(unittest.TestCase):
         self.assertGreaterEqual(len(self.target_ids), 2)
         self.assertEqual(len(self.target_ids), len(set(self.target_ids)))
         self.assertEqual(storefront_ids, self.target_ids)
-        self.assertTrue({'r60abd1', 'ld2450'}.issubset(self.target_ids))
-        if 'ld2410c' in self.target_ids:
-            self.assertEqual(self.target_ids, ['r60abd1', 'ld2450', 'ld2410c'])
+        self.assertTrue({'r60abd1', 'ld2450', 'ld2410c'}.issubset(self.target_ids))
+        if 'ld2410b' in self.target_ids:
+            self.assertEqual(self.target_ids, ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b'])
 
         self.manifests = {}
         self.artifacts = self._write_build_set(self.version, factory_fn=initial_factory_bytes, ota_fn=initial_ota_bytes)
@@ -183,3 +184,78 @@ class AssemblyTests(unittest.TestCase):
             self.assertEqual(r.read(output / folder / 'manifest.json')['version'], 'v1.0.0-alpha.2')
             self.assertEqual((output / 'firmware/v1.0.0-alpha.3' / folder / 'factory.bin').read_bytes(), third_artifacts[model_id]['factory'])
             self.assertTrue((output / 'firmware/v1.0.0-beta.1' / folder / 'manifest.json').exists())
+
+    def test_missing_target_from_four_model_package_is_rejected(self):
+        partial = self.root / 'partial-build'
+        for model_id in ('r60abd1', 'ld2450', 'ld2410c'):
+            r.shutil.copytree(self._build_dir(model_id), partial / f'{model_id}-ESP32-C3')
+        with self.assertRaisesRegex(ValueError, 'Expected one manifest'):
+            r.firmware.package(partial, self.root / 'partial-out', self.version, 'a' * 40, '2026.9.1')
+
+    def test_older_three_model_release_remains_preserved_without_beta_alias(self):
+        legacy_dir = self.root / 'legacy-alpha5'
+        legacy_version = 'v0.1.0-alpha.5'
+        legacy_ids = ('r60abd1', 'ld2450', 'ld2410c')
+        legacy_dir.mkdir(parents=True)
+        legacy_files = {}
+        legacy_fw = []
+        with zipfile.ZipFile(legacy_dir / 'firmware-bundle.zip', 'w') as zf:
+            for model_id in legacy_ids:
+                folder = f'{model_id}-ESP32-C3'
+                factory_bytes = f'{model_id}-alpha5-factory'.encode('ascii')
+                ota_bytes = f'{model_id}-alpha5-ota'.encode('ascii')
+                manifest_bytes = json.dumps({
+                    'name': PROJECT_NAMES[model_id],
+                    'version': legacy_version,
+                    'builds': [{
+                        'chipFamily': 'ESP32-C3',
+                        'parts': [{'path': 'factory.bin', 'offset': 0, 'sha256': r.firmware.sha(factory_bytes)}],
+                        'ota': {'path': 'ota.bin', 'md5': r.firmware.hashlib.md5(ota_bytes).hexdigest(), 'sha256': r.firmware.sha(ota_bytes)},
+                    }],
+                }, separators=(',', ':')).encode('utf-8')
+                for name, raw in (('manifest.json', manifest_bytes), ('factory.bin', factory_bytes), ('ota.bin', ota_bytes)):
+                    arc = f'{folder}/{name}'
+                    zf.writestr(arc, raw)
+                    legacy_files[arc] = r.firmware.sha(raw)
+                legacy_fw.append({
+                    'radarId': model_id,
+                    'chipFamily': 'ESP32-C3',
+                    'boardIds': ['esp32-c3-supermini'],
+                    'manifest': f'firmware/{legacy_version}/{folder}/manifest.json',
+                    'manifestSha256': legacy_files[f'{folder}/manifest.json'],
+                })
+        legacy_meta = r.firmware.metadata(legacy_version, 'b' * 40, '2026.9.1')
+        legacy_meta['publishedAt'] = '2026-11-30T10:00:00Z'
+        legacy_meta['bundleSha256'] = r.firmware.sha((legacy_dir / 'firmware-bundle.zip').read_bytes())
+        legacy_meta['files'] = legacy_files
+        legacy_meta['firmware'] = legacy_fw
+        r.write(legacy_dir / 'release.json', legacy_meta)
+
+        self._write_build_set('v0.1.0-alpha.6', factory_fn=lambda m: f'{m}-alpha6-factory'.encode('ascii'), ota_fn=lambda m: f'{m}-alpha6-ota'.encode('ascii'))
+        current_alpha = self.package(self.root / 'current-alpha6', 'v0.1.0-alpha.6', 'c' * 40, '2026.9.1')
+        cur_meta = r.read(current_alpha / 'release.json')
+        cur_meta['publishedAt'] = '2026-12-01T10:00:00Z'
+        r.write(current_alpha / 'release.json', cur_meta)
+
+        bundles = {legacy_version: legacy_dir, 'v0.1.0-alpha.6': current_alpha}
+        history = [
+            {'tag_name': legacy_version, 'draft': False, 'published_at': '2026-11-30T10:00:00Z', 'assets': [{'name': 'release.json'}, {'name': 'firmware-bundle.zip'}]},
+            {'tag_name': 'v0.1.0-alpha.6', 'draft': False, 'published_at': '2026-12-01T10:00:00Z', 'assets': [{'name': 'release.json'}, {'name': 'firmware-bundle.zip'}]},
+        ]
+
+        def download(repo, tag, dest):
+            r.shutil.copytree(bundles[tag], dest)
+            return r.validate_bundle(r.read(dest / 'release.json'), dest / 'firmware-bundle.zip')
+
+        output = self.root / 'site-alpha-history'
+        with patch.object(r, 'gh', return_value=json.dumps(history)), patch.object(r, 'download_release', side_effect=download):
+            r.assemble('owner/repo', output)
+
+        releases_doc = r.read(output / 'releases.json')['releases']
+        self.assertEqual([item['version'] for item in releases_doc], ['v0.1.0-alpha.6', legacy_version])
+        self.assertEqual([fw['radarId'] for fw in releases_doc[0]['firmware']], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b'])
+        self.assertEqual([fw['radarId'] for fw in releases_doc[1]['firmware']], ['r60abd1', 'ld2450', 'ld2410c'])
+        self.assertEqual(r.read(output / 'models.json'), [])
+        self.assertFalse((output / 'ld2410b-ESP32-C3').exists())
+        self.assertTrue((output / 'firmware' / legacy_version / 'ld2410c-ESP32-C3/manifest.json').exists())
+        self.assertTrue((output / 'firmware' / 'v0.1.0-alpha.6' / 'ld2410b-ESP32-C3/manifest.json').exists())

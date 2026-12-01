@@ -126,6 +126,57 @@
       },
       "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2410c",
       "cardDocs": "https://github.com/zomco/mmwave-card/tree/main/docs/ld2410c"
+    },
+    {
+      "id": "ld2410b",
+      "name": "LD2410B",
+      "dimension": "1D",
+      "status": "Completed",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2410b-esp32c3.factory.yaml",
+      "image": "device-artwork/radar-placeholder.png",
+      "imageStatus": "placeholder",
+      "baudRate": 256000,
+      "power": "5V",
+      "description": {
+        "zh": "1D 存在检测与径向距离（单目标）；卡片显示 1D 距离圆弧与真实不可用/未知状态",
+        "en": "1D presence and radial distance (single target); card renders a 1D range arc and explicit unavailable/unknown states"
+      },
+      "range": {
+        "zh": "0.75–6 m（可调）",
+        "en": "0.75–6 m (adjustable)"
+      },
+      "detectionSpecs": {
+        "horizontalAngle": null,
+        "verticalAngle": null,
+        "rangeResolution": {
+          "zh": "0.75 m（协议可选 0.2 m）",
+          "en": "0.75 m (0.2 m via protocol)"
+        },
+        "angleResolution": null,
+        "positionInterval": null
+      },
+      "specificationSource": {
+        "label": {
+          "zh": "HLK-LD2410B 说明书 V1.09（第 7–8、17 页）· 通信协议 V1.07（第 15 页）",
+          "en": "HLK-LD2410B manual V1.09 (pp. 7–8, 17) · protocol V1.07 (p. 15)"
+        },
+        "url": "https://github.com/zomco/mmwave-component/blob/main/docs/ld2410b/ld2410b-%E8%AF%B4%E6%98%8E%E4%B9%A6.pdf"
+      },
+      "specificationNote": {
+        "zh": "手册第 17 页表 2 标明总探测角度 ±60° 与默认距离分辨率 0.75 m（协议第 15 页表 8 可选 0.2 m），但未分别给出水平/垂直视角、角度分辨率及位置上报周期，对应项保留未知。",
+        "en": "Manual Table 2 (p. 17) lists an overall ±60° detection angle and 0.75 m default range resolution (0.2 m selectable per protocol p. 15, Table 8), without separate horizontal/vertical angles, angular resolution, or reporting interval; unstated fields stay Unknown."
+      },
+      "limitations": {
+        "zh": "1D 单目标模型：仅输出存在、运动状态与径向距离，无 MWCP 可写安装/边界/区域配置（相关控制见 ESPHome/HA 实体）。默认网页串口扫描若返回 UNSUPPORTED，控制台不提供手填 SSID 输入框（可用已验证的 MWCP 维护工具，或固件备援热点 http://192.168.4.1 / BLE Improv 配网）。HA 卡片须使用包含存在未知/不可用状态修复的新版卡片；BLE 通信、长测与多目标均未专项验证。",
+        "en": "1D single-target model: outputs presence, motion state, and radial distance without writable MWCP pose, boundary, or area config (use ESPHome/HA entities instead). When wifi.scan returns UNSUPPORTED, the web console offers no manual SSID box (use the verified MWCP maintenance tool, or the configured http://192.168.4.1 fallback AP / BLE Improv). Requires a newer mmwave-card release with the presence unknown/unavailable fix; BLE, soak, and multi-target are not claimed."
+      },
+      "powerNote": {
+        "zh": "说明书 V1.09 第 7–8、17 页：VCC 需 DC 5V（供电能力 >200 mA，平均工作电流 82 mA），UART/GPIO IO 电平 3.3V，默认波特率 256000 bps（8N1）。切勿将 5V 与 3V3 同时接入雷达。",
+        "en": "Manual V1.09, pp. 7–8, 17: DC 5V supply (>200 mA capability, 82 mA average); 3.3V UART/GPIO logic at 256000 bps default (8N1). Never connect both 5V and 3V3 to the radar supply."
+      },
+      "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2410b",
+      "cardDocs": "https://github.com/zomco/mmwave-card/tree/main/docs/ld2410b"
     }
   ],
   "boards": [

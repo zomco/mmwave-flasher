@@ -17,6 +17,22 @@ test('R60ABD1 specifications use documented reporting interval, not protocol uni
   assert.match(radar.specificationSource.label.zh, /V3\.4.*6.*DP5/);
 });
 
+test('LD2410B specifications keep verified manual figures and mark unstated fields Unknown', () => {
+  const radar = radars.find((item) => item.id === 'ld2410b');
+  assert.ok(radar);
+  assert.equal(radar.dimension, '1D');
+  assert.equal(radar.power, '5V');
+  assert.equal(radar.baudRate, 256000);
+  assert.equal(radar.imageStatus, 'placeholder');
+  assert.match(radar.range.en, /0\.75–6 m/);
+  assert.match(radar.detectionSpecs.rangeResolution.en, /0\.75 m/);
+  for (const key of ['horizontalAngle', 'verticalAngle', 'angleResolution', 'positionInterval']) {
+    assert.equal(radar.detectionSpecs[key], null);
+  }
+  assert.match(radar.specificationSource.label.zh, /V1\.09.*V1\.07/);
+  assert.match(radar.cardDocs, /docs\/ld2410b$/);
+});
+
 test('radar details show all fields, localize unknowns and retain documented values', async (t) => {
   const server = await createServer({
     configFile: false,
