@@ -18,6 +18,7 @@ PROJECT_NAMES = {
     'ld2410c': 'mmwave.ld2410c',
     'ld2410b': 'mmwave.ld2410b',
     'ld2420': 'mmwave.ld2420',
+    'ld2452': 'mmwave.ld2452',
 }
 
 
@@ -43,8 +44,8 @@ class AssemblyTests(unittest.TestCase):
         self.assertEqual(len(self.target_ids), len(set(self.target_ids)))
         self.assertEqual(storefront_ids, self.target_ids)
         self.assertTrue({'r60abd1', 'ld2450', 'ld2410c'}.issubset(self.target_ids))
-        if 'ld2420' in self.target_ids:
-            self.assertEqual(self.target_ids, ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420'])
+        if 'ld2452' in self.target_ids:
+            self.assertEqual(self.target_ids, ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452'])
 
         self.manifests = {}
         self.artifacts = self._write_build_set(self.version, factory_fn=initial_factory_bytes, ota_fn=initial_ota_bytes)
@@ -193,26 +194,32 @@ class AssemblyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Expected one manifest'):
             r.firmware.package(partial, self.root / 'partial-out', self.version, 'a' * 40, '2026.9.1')
 
-    def test_five_model_alpha7_package_and_tampered_ld2420_failure(self):
-        self._write_build_set('v0.1.0-alpha.7', factory_fn=lambda m: f'{m}-alpha7-factory'.encode('ascii'), ota_fn=lambda m: f'{m}-alpha7-ota'.encode('ascii'))
-        alpha7 = self.package(self.root / 'alpha7', 'v0.1.0-alpha.7', 'd' * 40, '2026.9.1')
-        meta7 = r.read(alpha7 / 'release.json')
-        self.assertEqual([fw['radarId'] for fw in meta7['firmware']], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420'])
-        self.assertEqual(len(meta7['files']), 15)
+    def test_six_model_alpha8_package_and_missing_or_tampered_ld2452_failure(self):
+        self._write_build_set('v0.1.0-alpha.8', factory_fn=lambda m: f'{m}-alpha8-factory'.encode('ascii'), ota_fn=lambda m: f'{m}-alpha8-ota'.encode('ascii'))
+        missing = self.root / 'missing-ld2452'
+        for model_id in ('r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420'):
+            r.shutil.copytree(self._build_dir(model_id), missing / f'{model_id}-ESP32-C3')
+        with self.assertRaisesRegex(ValueError, 'Expected one manifest'):
+            r.firmware.package(missing, self.root / 'missing-ld2452-out', 'v0.1.0-alpha.8', 'd' * 40, '2026.9.1')
 
-        tampered = self.root / 'tampered-alpha7'
-        r.shutil.copytree(alpha7, tampered)
+        alpha8 = self.package(self.root / 'alpha8', 'v0.1.0-alpha.8', 'd' * 40, '2026.9.1')
+        meta8 = r.read(alpha8 / 'release.json')
+        self.assertEqual([fw['radarId'] for fw in meta8['firmware']], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452'])
+        self.assertEqual(len(meta8['files']), 18)
+
+        tampered = self.root / 'tampered-alpha8'
+        r.shutil.copytree(alpha8, tampered)
         with zipfile.ZipFile(tampered / 'firmware-bundle.zip', 'r') as zin, zipfile.ZipFile(tampered / 'bad.zip', 'w') as zout:
             for item in zin.infolist():
-                data = b'tampered-ld2420' if item.filename == 'ld2420-ESP32-C3/factory.bin' else zin.read(item.filename)
+                data = b'tampered-ld2452' if item.filename == 'ld2452-ESP32-C3/factory.bin' else zin.read(item.filename)
                 zout.writestr(item, data)
         (tampered / 'bad.zip').replace(tampered / 'firmware-bundle.zip')
         site_bad = self.root / 'site-bad'
         with self.assertRaisesRegex(ValueError, 'checksum'):
             r.assemble('none', site_bad, local_releases=tampered)
 
-    def test_older_three_and_four_model_releases_remain_preserved_without_beta_alias(self):
-        def make_legacy_bundle(folder_dir, ver, ids):
+    def test_older_three_four_and_five_model_releases_remain_preserved_without_beta_alias(self):
+        def make_legacy_bundle(folder_dir, ver, ids, published_at):
             folder_dir.mkdir(parents=True)
             files_map = {}
             fw_list = []
@@ -242,27 +249,29 @@ class AssemblyTests(unittest.TestCase):
                         'manifestSha256': files_map[f'{folder}/manifest.json'],
                     })
             meta = r.firmware.metadata(ver, 'b' * 40, '2026.9.1')
-            meta['publishedAt'] = '2026-11-30T10:00:00Z' if ver.endswith('.5') else '2026-12-01T10:00:00Z'
+            meta['publishedAt'] = published_at
             meta['bundleSha256'] = r.firmware.sha((folder_dir / 'firmware-bundle.zip').read_bytes())
             meta['files'] = files_map
             meta['firmware'] = fw_list
             r.write(folder_dir / 'release.json', meta)
             return folder_dir
 
-        alpha5 = make_legacy_bundle(self.root / 'legacy-alpha5', 'v0.1.0-alpha.5', ('r60abd1', 'ld2450', 'ld2410c'))
-        alpha6 = make_legacy_bundle(self.root / 'legacy-alpha6', 'v0.1.0-alpha.6', ('r60abd1', 'ld2450', 'ld2410c', 'ld2410b'))
+        alpha5 = make_legacy_bundle(self.root / 'legacy-alpha5', 'v0.1.0-alpha.5', ('r60abd1', 'ld2450', 'ld2410c'), '2026-11-30T10:00:00Z')
+        alpha6 = make_legacy_bundle(self.root / 'legacy-alpha6', 'v0.1.0-alpha.6', ('r60abd1', 'ld2450', 'ld2410c', 'ld2410b'), '2026-12-01T10:00:00Z')
+        alpha7 = make_legacy_bundle(self.root / 'legacy-alpha7', 'v0.1.0-alpha.7', ('r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420'), '2026-12-01T17:00:00Z')
 
-        self._write_build_set('v0.1.0-alpha.7', factory_fn=lambda m: f'{m}-alpha7-factory'.encode('ascii'), ota_fn=lambda m: f'{m}-alpha7-ota'.encode('ascii'))
-        alpha7 = self.package(self.root / 'current-alpha7', 'v0.1.0-alpha.7', 'c' * 40, '2026.9.1')
-        cur_meta = r.read(alpha7 / 'release.json')
-        cur_meta['publishedAt'] = '2026-12-01T17:00:00Z'
-        r.write(alpha7 / 'release.json', cur_meta)
+        self._write_build_set('v0.1.0-alpha.8', factory_fn=lambda m: f'{m}-alpha8-factory'.encode('ascii'), ota_fn=lambda m: f'{m}-alpha8-ota'.encode('ascii'))
+        alpha8 = self.package(self.root / 'current-alpha8', 'v0.1.0-alpha.8', 'c' * 40, '2026.9.1')
+        cur_meta = r.read(alpha8 / 'release.json')
+        cur_meta['publishedAt'] = '2026-12-02T00:00:00Z'
+        r.write(alpha8 / 'release.json', cur_meta)
 
-        bundles = {'v0.1.0-alpha.5': alpha5, 'v0.1.0-alpha.6': alpha6, 'v0.1.0-alpha.7': alpha7}
+        bundles = {'v0.1.0-alpha.5': alpha5, 'v0.1.0-alpha.6': alpha6, 'v0.1.0-alpha.7': alpha7, 'v0.1.0-alpha.8': alpha8}
         history = [
             {'tag_name': 'v0.1.0-alpha.5', 'draft': False, 'published_at': '2026-11-30T10:00:00Z', 'assets': [{'name': 'release.json'}, {'name': 'firmware-bundle.zip'}]},
             {'tag_name': 'v0.1.0-alpha.6', 'draft': False, 'published_at': '2026-12-01T10:00:00Z', 'assets': [{'name': 'release.json'}, {'name': 'firmware-bundle.zip'}]},
             {'tag_name': 'v0.1.0-alpha.7', 'draft': False, 'published_at': '2026-12-01T17:00:00Z', 'assets': [{'name': 'release.json'}, {'name': 'firmware-bundle.zip'}]},
+            {'tag_name': 'v0.1.0-alpha.8', 'draft': False, 'published_at': '2026-12-02T00:00:00Z', 'assets': [{'name': 'release.json'}, {'name': 'firmware-bundle.zip'}]},
         ]
 
         def download(repo, tag, dest):
@@ -274,13 +283,15 @@ class AssemblyTests(unittest.TestCase):
             r.assemble('owner/repo', output)
 
         releases_doc = r.read(output / 'releases.json')['releases']
-        self.assertEqual([item['version'] for item in releases_doc], ['v0.1.0-alpha.7', 'v0.1.0-alpha.6', 'v0.1.0-alpha.5'])
-        self.assertEqual([fw['radarId'] for fw in releases_doc[0]['firmware']], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420'])
-        self.assertEqual([fw['radarId'] for fw in releases_doc[1]['firmware']], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b'])
-        self.assertEqual([fw['radarId'] for fw in releases_doc[2]['firmware']], ['r60abd1', 'ld2450', 'ld2410c'])
+        self.assertEqual([item['version'] for item in releases_doc], ['v0.1.0-alpha.8', 'v0.1.0-alpha.7', 'v0.1.0-alpha.6', 'v0.1.0-alpha.5'])
+        self.assertEqual([fw['radarId'] for fw in releases_doc[0]['firmware']], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452'])
+        self.assertEqual([fw['radarId'] for fw in releases_doc[1]['firmware']], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420'])
+        self.assertEqual([fw['radarId'] for fw in releases_doc[2]['firmware']], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b'])
+        self.assertEqual([fw['radarId'] for fw in releases_doc[3]['firmware']], ['r60abd1', 'ld2450', 'ld2410c'])
         self.assertEqual(r.read(output / 'models.json'), [])
-        self.assertFalse((output / 'ld2420-ESP32-C3').exists())
-        self.assertFalse((output / 'ld2410b-ESP32-C3').exists())
+        for model_id in ('r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452'):
+            self.assertFalse((output / f'{model_id}-ESP32-C3').exists())
         self.assertTrue((output / 'firmware' / 'v0.1.0-alpha.5' / 'ld2410c-ESP32-C3/manifest.json').exists())
         self.assertTrue((output / 'firmware' / 'v0.1.0-alpha.6' / 'ld2410b-ESP32-C3/manifest.json').exists())
         self.assertTrue((output / 'firmware' / 'v0.1.0-alpha.7' / 'ld2420-ESP32-C3/manifest.json').exists())
+        self.assertTrue((output / 'firmware' / 'v0.1.0-alpha.8' / 'ld2452-ESP32-C3/manifest.json').exists())

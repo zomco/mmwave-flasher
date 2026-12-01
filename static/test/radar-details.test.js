@@ -5,7 +5,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
 import { copy } from '../src/content.js';
-import { radars } from '../src/catalog.js';
+import { radars, previewRadars } from '../src/catalog.js';
 
 test('R60ABD1 specifications use documented reporting interval, not protocol units as resolution', () => {
   const radar = radars.find((item) => item.id === 'r60abd1');
@@ -52,6 +52,56 @@ test('LD2420 specifications match V1.3.2 manual figures, keep accuracy separate 
   assert.match(radar.specificationSource.label.zh, /V1\.3\.2/);
   assert.match(radar.docs, /docs\/ld2420$/);
   assert.match(radar.cardDocs, /docs\/ld2420$/);
+});
+
+test('LD2452 specifications match V1.4 manual figures, keep accuracy separate from resolution and angular resolution Unknown', async (t) => {
+  const radar = radars.find((item) => item.id === 'ld2452');
+  assert.ok(radar);
+  assert.equal(radar.name, 'LD2452');
+  assert.equal(radar.dimension, '2D');
+  assert.equal(radar.chipFamily, 'ESP32-C3');
+  assert.equal(radar.power, '5V');
+  assert.equal(radar.baudRate, 9600);
+  assert.equal(radar.imageStatus, 'placeholder');
+  assert.match(radar.range.en, /6 m/);
+  assert.match(radar.detectionSpecs.horizontalAngle.en, /±60°/);
+  assert.match(radar.detectionSpecs.verticalAngle.en, /±30°/);
+  assert.match(radar.detectionSpecs.rangeResolution.en, /0\.72 m/);
+  assert.match(radar.detectionSpecs.positionInterval.en, /10 Hz/);
+  assert.equal(radar.detectionSpecs.angleResolution, null);
+  assert.match(radar.specificationNote.zh, /0\.72 m.*0\.15 m.*2–20°/);
+  assert.match(radar.specificationSource.label.zh, /V1\.4/);
+  assert.match(radar.powerNote.zh, /3\.3V.*5V|5V.*3\.3V/);
+  assert.match(radar.docs, /docs\/ld2452$/);
+  assert.match(radar.cardDocs, /docs\/ld2452$/);
+
+  const previewEntry = previewRadars(true).find((item) => item.id === 'ld2452');
+  assert.deepEqual(previewEntry, radar);
+
+  const { boards } = await import('../src/catalog.js');
+  const server = await createServer({
+    configFile: false,
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+    logLevel: 'error',
+  });
+  t.after(() => server.close());
+  const { default: RadarDetails } = await server.ssrLoadModule('/src/RadarDetails.jsx');
+  const { Wiring } = await server.ssrLoadModule('/src/App.jsx');
+  for (const language of ['zh', 'en']) {
+    const detailsHtml = renderToStaticMarkup(React.createElement(RadarDetails, { radar: previewEntry, language, t: copy[language] }));
+    assert.equal(detailsHtml.split(`>${copy[language].specs.unknown}</dd>`).length - 1, 1);
+    assert.equal(/尚未按手册逐项核验|have not been checked against the manual/.test(detailsHtml), false);
+    assert.ok(detailsHtml.includes('±60°'));
+    assert.ok(detailsHtml.includes('±30°'));
+    assert.ok(detailsHtml.includes('0.72 m'));
+  }
+  const wiringZh = renderToStaticMarkup(React.createElement(Wiring, { radar, board: boards[0], t: copy.zh, language: 'zh' }));
+  assert.ok(wiringZh.includes('9600 bps'));
+  assert.ok(wiringZh.includes('3V3 不接本型号电源'));
+  const wiringEn = renderToStaticMarkup(React.createElement(Wiring, { radar, board: boards[0], t: copy.en, language: 'en' }));
+  assert.ok(wiringEn.includes('3V3 not used for this radar supply'));
 });
 
 test('Wiring displays 3V3 and warns against 5V for LD2420 vs 3V3 unused note for 5V models', async (t) => {

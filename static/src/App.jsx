@@ -16,7 +16,10 @@ const websiteRepo = 'https://github.com/zomco/mmwave-flasher';
 const asset = (path) => (typeof document === 'undefined' ? path : new URL(path, document.baseURI).href);
 const preference = (key, fallback, allowed) => { try { const value = localStorage.getItem(key); return allowed.includes(value) ? value : fallback; } catch { return fallback; } };
 const persist = (key, value) => { try { localStorage.setItem(key, value); } catch { /* Private mode may block storage. */ } };
-const yaml = 'type: custom:mmwave-card\nradar_model: r60abd1\npresence_entity: binary_sensor.REPLACE_presence\nx_entity: sensor.REPLACE_raw_x\ny_entity: sensor.REPLACE_raw_y\nz_entity: sensor.REPLACE_raw_z\nroom_w: 400\nroom_d: 350';
+const yamlExamples = {
+  r60abd1: 'type: custom:mmwave-card\nradar_model: r60abd1\npresence_entity: binary_sensor.REPLACE_presence\nx_entity: sensor.REPLACE_raw_x\ny_entity: sensor.REPLACE_raw_y\nz_entity: sensor.REPLACE_raw_z\nroom_w: 400\nroom_d: 350',
+  ld2452: 'type: custom:mmwave-card\nradar_model: ld2452\npresence_entity: binary_sensor.REPLACE_presence\nframe_entity: sensor.REPLACE_target_frame\npolygon_entity: text.REPLACE_polygon_config\nroom_w: 400\nroom_d: 350',
+};
 
 function BoardDiagram({ board, t, compact = false }) {
   const [failed, setFailed] = useState(false);
@@ -101,10 +104,11 @@ function Flash({ radar, board, wiringConfirmed, t, portHeld, blockedMessage, can
     <div className="mt-5">{portHeld ? <><button className="primary-button w-full" disabled><Usb size={18} />{t.flash}</button><p className="notice mt-3" role="status">{blockedMessage}</p></> : ready ? <esp-web-install-button key={key} manifest={verified.url}><button slot="activate" className="primary-button w-full"><Zap size={18} />{t.flash}</button><span slot="unsupported">{t.browser}</span><span slot="not-allowed">{t.browser}</span></esp-web-install-button> : <><button className="primary-button w-full" disabled><Usb size={18} />{t.flash}</button>{!wiringConfirmed && <p className="muted mt-2 text-sm">{t.prepare}</p>}</>}</div><p className="muted mt-3 text-sm leading-6">{t.flashHint}</p>
     <details className="mt-6"><summary>{t.troubleshoot}</summary><dl className="mt-4 space-y-4">{t.trouble.map(([title, body]) => <div key={title}><dt className="font-semibold">{title}</dt><dd className="muted mt-1 text-sm leading-6">{body}</dd></div>)}</dl></details></>;
 }
-function Guide({ radar, t }) {
+export function Guide({ radar, t }) {
   const [copied, setCopied] = useState('');
-  const copyYaml = async () => { try { await navigator.clipboard.writeText(yaml); setCopied(t.copied); } catch { setCopied(t.copyError); } };
-  return <><p className="muted leading-7">{t.guideHint}</p><div className="mt-5 space-y-3">{t.guide.map(([title, body], index) => <details className="guide-item" key={index} open={index === 0 ? true : undefined}><summary><span>{index + 1}</span>{title}</summary><p className="muted mt-3 text-sm leading-7">{radar?.dimension === '1D' && [4, 5].includes(index) ? t.oneDGuide : body}</p>{index === 2 && <a className="secondary-button mt-4" href="https://my.home-assistant.io/redirect/hacs_repository/?owner=zomco&repository=mmwave-card&category=plugin" target="_blank" rel="noreferrer">{t.installCard} ↗</a>}</details>)}</div><a className="text-link mt-5 inline-block" href={radar?.cardDocs || 'https://github.com/zomco/mmwave-card'} target="_blank" rel="noreferrer">{t.cardDocs} ↗</a>{radar?.id === 'r60abd1' && <details className="guide-item mt-4"><summary>{t.example}</summary><pre className="code-block mt-3"><code>{yaml}</code></pre><button className="secondary-button mt-3" onClick={copyYaml}>{t.copy}</button><span role="status" className="ml-3 text-xs">{copied}</span></details>}</>;
+  const exampleYaml = yamlExamples[radar?.id];
+  const copyYaml = async () => { if (!exampleYaml) return; try { await navigator.clipboard.writeText(exampleYaml); setCopied(t.copied); } catch { setCopied(t.copyError); } };
+  return <><p className="muted leading-7">{t.guideHint}</p><div className="mt-5 space-y-3">{t.guide.map(([title, body], index) => <details className="guide-item" key={index} open={index === 0 ? true : undefined}><summary><span>{index + 1}</span>{title}</summary><p className="muted mt-3 text-sm leading-7">{radar?.dimension === '1D' && [4, 5].includes(index) ? t.oneDGuide : body}</p>{index === 2 && <a className="secondary-button mt-4" href="https://my.home-assistant.io/redirect/hacs_repository/?owner=zomco&repository=mmwave-card&category=plugin" target="_blank" rel="noreferrer">{t.installCard} ↗</a>}</details>)}</div><a className="text-link mt-5 inline-block" href={radar?.cardDocs || 'https://github.com/zomco/mmwave-card'} target="_blank" rel="noreferrer">{t.cardDocs} ↗</a>{exampleYaml && <details className="guide-item mt-4"><summary>{t.example}</summary><pre className="code-block mt-3"><code>{exampleYaml}</code></pre><button className="secondary-button mt-3" onClick={copyYaml}>{t.copy}</button><span role="status" className="ml-3 text-xs">{copied}</span></details>}</>;
 }
 export default function App() {
   const [language, setLanguage] = useState(() => preference('mmwave-language', navigator.language.startsWith('zh') ? 'zh' : 'en', ['zh', 'en']));

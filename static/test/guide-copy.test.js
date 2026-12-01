@@ -5,6 +5,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
 import { copy } from '../src/content.js';
+import { radars } from '../src/catalog.js';
 import { presentation } from '../src/console/presentation.js';
 import { consoleCopy } from '../src/console/copy.js';
 
@@ -38,7 +39,34 @@ test('setup guides stay truthful when wifi scan is unsupported and disclose 1D /
     assert.match(t.oneDGuide, /LD2420/);
     assert.match(t.oneDGuide, /\bdistance\b/);
     assert.match(t.oneDGuide, /MWCP/);
+    assert.match(cardBody, /LD2452/);
+    assert.match(bindBody, /LD2452/);
+    assert.match(bindBody, /frame_entity/);
+    assert.match(bindBody, /日常卡片|everyday card view/i);
+    assert.match(bindBody, /实时验证|Live View/i);
+    assert.match(verifyBody, /LD2452/);
+    assert.match(verifyBody, /presence_timeout/);
   }
+});
+
+test('Guide links LD2452 card docs and emits schema-aligned frame_entity YAML example', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+    logLevel: 'error',
+  });
+  t.after(() => server.close());
+  const { Guide } = await server.ssrLoadModule('/src/App.jsx');
+  const ld2452 = radars.find((item) => item.id === 'ld2452');
+  assert.ok(ld2452);
+  const html = renderToStaticMarkup(React.createElement(Guide, { radar: ld2452, t: copy.zh }));
+  assert.ok(html.includes('https://github.com/zomco/mmwave-card/tree/main/docs/ld2452'));
+  assert.ok(html.includes('radar_model: ld2452'));
+  assert.ok(html.includes('presence_entity: binary_sensor.REPLACE_presence'));
+  assert.ok(html.includes('frame_entity: sensor.REPLACE_target_frame'));
+  assert.ok(html.includes('polygon_entity: text.REPLACE_polygon_config'));
 });
 
 test('ConsoleView renders 1D axis cleanly without a manual SSID input box when scan is UNSUPPORTED', async (t) => {
