@@ -23,14 +23,20 @@ test('setup guides stay truthful when wifi scan is unsupported and disclose 1D /
     assert.match(connectBody, /MWCP/);
     assert.match(cardBody, /LD2410C/);
     assert.match(cardBody, /LD2410B/);
+    assert.match(cardBody, /LD2420/);
     assert.doesNotMatch(cardBody, /C14-R1/i);
     assert.match(cardBody, /未知.*修复|unknown\/unavailable fix/i);
     assert.match(cardBody, /新版卡片|newer card release/i);
     assert.match(bindBody, /detection_distance/);
+    assert.match(bindBody, /\bdistance\b/);
+    assert.match(bindBody, /mmwave-fusion/);
     assert.match(verifyBody, /LD2410C/);
     assert.match(verifyBody, /LD2410B/);
+    assert.match(verifyBody, /LD2420/);
     assert.match(t.oneDGuide, /LD2410C/);
     assert.match(t.oneDGuide, /LD2410B/);
+    assert.match(t.oneDGuide, /LD2420/);
+    assert.match(t.oneDGuide, /\bdistance\b/);
     assert.match(t.oneDGuide, /MWCP/);
   }
 });

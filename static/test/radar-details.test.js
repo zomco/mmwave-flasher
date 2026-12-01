@@ -33,6 +33,51 @@ test('LD2410B specifications keep verified manual figures and mark unstated fiel
   assert.match(radar.cardDocs, /docs\/ld2410b$/);
 });
 
+test('LD2420 specifications match V1.3.2 manual figures, keep accuracy separate from resolution and angular resolution Unknown', () => {
+  const radar = radars.find((item) => item.id === 'ld2420');
+  assert.ok(radar);
+  assert.equal(radar.name, 'LD2420');
+  assert.equal(radar.dimension, '1D');
+  assert.equal(radar.chipFamily, 'ESP32-C3');
+  assert.equal(radar.power, '3V3');
+  assert.equal(radar.baudRate, 115200);
+  assert.equal(radar.imageStatus, 'placeholder');
+  assert.match(radar.range.en, /0\.2–8 m/);
+  assert.match(radar.detectionSpecs.horizontalAngle.en, /±60°/);
+  assert.match(radar.detectionSpecs.verticalAngle.en, /±60°/);
+  assert.match(radar.detectionSpecs.rangeResolution.en, /0\.70 m/);
+  assert.match(radar.detectionSpecs.positionInterval.en, /10 Hz/);
+  assert.equal(radar.detectionSpecs.angleResolution, null);
+  assert.match(radar.specificationNote.zh, /0\.2 m.*0\.70 m.*±0\.35 m/);
+  assert.match(radar.specificationSource.label.zh, /V1\.3\.2/);
+  assert.match(radar.docs, /docs\/ld2420$/);
+  assert.match(radar.cardDocs, /docs\/ld2420$/);
+});
+
+test('Wiring displays 3V3 and warns against 5V for LD2420 vs 3V3 unused note for 5V models', async (t) => {
+  const { boards } = await import('../src/catalog.js');
+  const server = await createServer({
+    configFile: false,
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+    logLevel: 'error',
+  });
+  t.after(() => server.close());
+  const { Wiring } = await server.ssrLoadModule('/src/App.jsx');
+  const ld2420 = radars.find((item) => item.id === 'ld2420');
+  const ld2410b = radars.find((item) => item.id === 'ld2410b');
+  const zhHtml = renderToStaticMarkup(React.createElement(Wiring, { radar: ld2420, board: boards[0], t: copy.zh, language: 'zh' }));
+  assert.ok(zhHtml.includes('115200 bps'));
+  assert.ok(zhHtml.includes('5V 不接本型号电源'));
+  assert.equal(zhHtml.includes('3V3 不接本型号电源'), false);
+  const enHtml = renderToStaticMarkup(React.createElement(Wiring, { radar: ld2420, board: boards[0], t: copy.en, language: 'en' }));
+  assert.ok(enHtml.includes('5V not used for this radar supply'));
+  const bHtml = renderToStaticMarkup(React.createElement(Wiring, { radar: ld2410b, board: boards[0], t: copy.zh, language: 'zh' }));
+  assert.ok(bHtml.includes('256000 bps'));
+  assert.ok(bHtml.includes('3V3 不接本型号电源'));
+});
+
 test('radar details show all fields, localize unknowns and retain documented values', async (t) => {
   const server = await createServer({
     configFile: false,

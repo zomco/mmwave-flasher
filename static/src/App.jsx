@@ -13,7 +13,7 @@ import { supportReport } from './console/session.js';
 
 const firmwareRepo = 'https://github.com/zomco/mmwave-component';
 const websiteRepo = 'https://github.com/zomco/mmwave-flasher';
-const asset = (path) => new URL(path, document.baseURI).href;
+const asset = (path) => (typeof document === 'undefined' ? path : new URL(path, document.baseURI).href);
 const preference = (key, fallback, allowed) => { try { const value = localStorage.getItem(key); return allowed.includes(value) ? value : fallback; } catch { return fallback; } };
 const persist = (key, value) => { try { localStorage.setItem(key, value); } catch { /* Private mode may block storage. */ } };
 const yaml = 'type: custom:mmwave-card\nradar_model: r60abd1\npresence_entity: binary_sensor.REPLACE_presence\nx_entity: sensor.REPLACE_raw_x\ny_entity: sensor.REPLACE_raw_y\nz_entity: sensor.REPLACE_raw_z\nroom_w: 400\nroom_d: 350';
@@ -55,12 +55,13 @@ function DevicePicker({ kind, devices, selected, onSelect, language, t }) {
     <div className="device-grid">{visible.map((device) => <button key={device.id} className={`device-card ${selected?.id === device.id ? 'is-selected' : ''}`} aria-pressed={selected?.id === device.id} onClick={() => onSelect(device.id)}><div className="flex items-center justify-between gap-3"><strong>{device.name}</strong>{selected?.id === device.id && <Check size={19} aria-label={t.selected} />}</div><span className="device-badge">{device.dimension || device.chipFamily}</span><DeviceImage {...{ device, kind, t }} /><p className="muted text-sm leading-6">{textFor(device.description, language)}</p></button>)}</div>
     {!visible.length && <p className="notice" role="status">{t.empty}</p>}</>;
 }
-function Wiring({ radar, board, t, language }) {
-  const rows = [['UART_TX · GPIO21', 'RX', '#0891B2'], ['UART_RX · GPIO20', 'TX', '#7C3AED'], ['GND', 'GND', '#475569'], [radar.power || '—', radar.power || '—', '#DC2626']];
+export function Wiring({ radar, board, t, language }) {
+  const unusedSupply = radar.power === '3V3' ? '5V' : '3V3';
+  const rows = [['UART_TX · GPIO21', 'RX', '#0891B2'], ['UART_RX · GPIO20', 'TX', '#7C3AED'], ['GND', 'GND', '#475569'], [radar.power || '—', radar.power || '—', radar.power === '3V3' ? '#D97706' : '#DC2626']];
   return <div className="mt-8 border-t border-slate-200 pt-6 dark:border-white/10"><h3 className="text-lg font-semibold">{t.wiring}</h3><p className="muted mt-2 text-sm leading-6">{t.wiringHint}</p><div className="mt-5 grid gap-6 md:grid-cols-2"><div className="soft-surface p-4">
     {board.image && board.pinMap ? <BoardDiagram board={board} t={t} /> : <p className="muted text-sm leading-6">{t.pinPending}</p>}
     {board.pinMap && <><div className="flex flex-wrap gap-2 text-xs">{board.pinMap.map((p) => <span key={p.id}><span className="pin-dot" style={{ background: p.color }} />{p.label}</span>)}</div><p className="notice mt-3">{language === 'zh' ? 'USB 朝上、元件面朝前。仅为仓库参考布局，非通用接线认证；请核对实物丝印。每排两个孔属于同一引脚。' : 'USB at top, component side facing you. Repository reference layout only, not universal wiring certification. Match physical labels; two holes per row are one pin.'}</p></>}
-    <div className="mt-3 flex flex-wrap gap-2"><a className="secondary-button" href={asset(board.reference)} target="_blank" rel="noreferrer">{t.reference}</a><a className="secondary-button" href={asset(board.frontReference)} target="_blank" rel="noreferrer">{t.frontReference}</a></div></div><div><table className="wiring-table"><thead><tr><th>{t.controller}</th><th>{t.radar}</th></tr></thead><tbody>{rows.map(([from, to, color]) => <tr key={from}><td><span className="pin-dot" style={{ background: color }} />{from}</td><td>{from.startsWith('UART_RX') ? '←' : '→'} {to}</td></tr>)}</tbody></table><p className="notice mt-3">{textFor(radar.powerNote, language)}</p><p className="muted mt-2 text-xs">UART: {radar.baudRate} bps · 8N1 · 3V3 {language === 'zh' ? '不接本型号电源' : 'not used for this radar supply'}</p></div></div></div>;
+    <div className="mt-3 flex flex-wrap gap-2"><a className="secondary-button" href={asset(board.reference)} target="_blank" rel="noreferrer">{t.reference}</a><a className="secondary-button" href={asset(board.frontReference)} target="_blank" rel="noreferrer">{t.frontReference}</a></div></div><div><table className="wiring-table"><thead><tr><th>{t.controller}</th><th>{t.radar}</th></tr></thead><tbody>{rows.map(([from, to, color]) => <tr key={from}><td><span className="pin-dot" style={{ background: color }} />{from}</td><td>{from.startsWith('UART_RX') ? '←' : '→'} {to}</td></tr>)}</tbody></table><p className="notice mt-3">{textFor(radar.powerNote, language)}</p><p className="muted mt-2 text-xs">UART: {radar.baudRate} bps · 8N1 · {unusedSupply} {language === 'zh' ? '不接本型号电源' : 'not used for this radar supply'}</p></div></div></div>;
 }
 function Flash({ radar, board, wiringConfirmed, t, portHeld, blockedMessage, candidateMode }) {
   const [releases, setReleases] = useState([]);
