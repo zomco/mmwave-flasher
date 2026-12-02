@@ -19,6 +19,7 @@ const persist = (key, value) => { try { localStorage.setItem(key, value); } catc
 const yamlExamples = {
   r60abd1: 'type: custom:mmwave-card\nradar_model: r60abd1\npresence_entity: binary_sensor.REPLACE_presence\nx_entity: sensor.REPLACE_raw_x\ny_entity: sensor.REPLACE_raw_y\nz_entity: sensor.REPLACE_raw_z\nroom_w: 400\nroom_d: 350',
   ld2452: 'type: custom:mmwave-card\nradar_model: ld2452\npresence_entity: binary_sensor.REPLACE_presence\nframe_entity: sensor.REPLACE_target_frame\npolygon_entity: text.REPLACE_polygon_config\nroom_w: 400\nroom_d: 350',
+  ld2454: 'type: custom:mmwave-card\nradar_model: ld2454\npresence_entity: binary_sensor.REPLACE_presence\nframe_entity: sensor.REPLACE_target_frame\npolygon_entity: text.REPLACE_zone_polygon\nroom_w: 400\nroom_d: 350',
 };
 
 function BoardDiagram({ board, t, compact = false }) {

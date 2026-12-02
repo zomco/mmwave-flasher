@@ -40,11 +40,15 @@ test('setup guides stay truthful when wifi scan is unsupported and disclose 1D /
     assert.match(t.oneDGuide, /\bdistance\b/);
     assert.match(t.oneDGuide, /MWCP/);
     assert.match(cardBody, /LD2452/);
+    assert.match(cardBody, /LD2454/);
     assert.match(bindBody, /LD2452/);
+    assert.match(bindBody, /LD2454/);
     assert.match(bindBody, /frame_entity/);
+    assert.match(bindBody, /zone_polygon/);
     assert.match(bindBody, /日常卡片|everyday card view/i);
     assert.match(bindBody, /实时验证|Live View/i);
     assert.match(verifyBody, /LD2452/);
+    assert.match(verifyBody, /LD2454/);
     assert.match(verifyBody, /presence_timeout/);
   }
 });
@@ -67,6 +71,26 @@ test('Guide links LD2452 card docs and emits schema-aligned frame_entity YAML ex
   assert.ok(html.includes('presence_entity: binary_sensor.REPLACE_presence'));
   assert.ok(html.includes('frame_entity: sensor.REPLACE_target_frame'));
   assert.ok(html.includes('polygon_entity: text.REPLACE_polygon_config'));
+});
+
+test('Guide links LD2454 card docs and emits schema-aligned frame_entity and zone_polygon YAML example', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+    logLevel: 'error',
+  });
+  t.after(() => server.close());
+  const { Guide } = await server.ssrLoadModule('/src/App.jsx');
+  const ld2454 = radars.find((item) => item.id === 'ld2454');
+  assert.ok(ld2454);
+  const html = renderToStaticMarkup(React.createElement(Guide, { radar: ld2454, t: copy.zh }));
+  assert.ok(html.includes('https://github.com/zomco/mmwave-card/tree/main/docs/ld2454'));
+  assert.ok(html.includes('radar_model: ld2454'));
+  assert.ok(html.includes('presence_entity: binary_sensor.REPLACE_presence'));
+  assert.ok(html.includes('frame_entity: sensor.REPLACE_target_frame'));
+  assert.ok(html.includes('polygon_entity: text.REPLACE_zone_polygon'));
 });
 
 test('ConsoleView renders 1D axis cleanly without a manual SSID input box when scan is UNSUPPORTED', async (t) => {

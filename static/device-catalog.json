@@ -297,6 +297,63 @@
       },
       "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2452",
       "cardDocs": "https://github.com/zomco/mmwave-card/tree/main/docs/ld2452"
+    },
+    {
+      "id": "ld2454",
+      "name": "LD2454",
+      "dimension": "2D",
+      "status": "Completed",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2454-esp32c3.factory.yaml",
+      "image": "device-artwork/radar-placeholder.png",
+      "imageStatus": "placeholder",
+      "baudRate": 256000,
+      "power": "5V",
+      "description": {
+        "zh": "2D 平面多目标位置（最多 3 目标）、速度与存在检测",
+        "en": "2D plan-position (up to 3 targets), speed, and presence detection"
+      },
+      "range": {
+        "zh": "规格最远 8 m（壁挂 1.5–2 m 追踪示图 6 m；盲区未知）",
+        "en": "Up to 8 m spec (6 m in wall-mount 1.5–2 m diagram; blind zone unknown)"
+      },
+      "detectionSpecs": {
+        "horizontalAngle": {
+          "zh": "±60°（120°）",
+          "en": "±60° (120°)"
+        },
+        "verticalAngle": {
+          "zh": "±30°（60°）",
+          "en": "±30° (60°)"
+        },
+        "rangeResolution": null,
+        "angleResolution": null,
+        "positionInterval": {
+          "zh": "10 Hz（0.1 s）",
+          "en": "10 Hz (0.1 s)"
+        }
+      },
+      "specificationSource": {
+        "label": {
+          "zh": "HLK-LD2454 说明书 V1.00（§2.1、表 1/表 4、§7）与通信协议 V1.00（§1.2.1、§2.2.3–2.2.4）",
+          "en": "HLK-LD2454 Datasheet V1.00 (§2.1, Tables 1/4, §7) & Protocol V1.00 (§1.2.1, §2.2.3–2.2.4)"
+        },
+        "url": "https://github.com/zomco/mmwave-component/blob/main/docs/ld2454/ld2454-%E8%AF%B4%E6%98%8E%E4%B9%A6.pdf"
+      },
+      "specificationNote": {
+        "zh": "官方说明书 V1.00（§2.1、表 4、§7）与通信协议 V1.00（§2.2.3–2.2.4）标明：24–24.25 GHz FMCW（带宽 250 MHz）、规格表最大探测距离 8 m（§7 壁挂 1.5–2 m 实测/场景示图 6 m 需区分）、水平 ±60°（120°）、俯仰 ±30°（60°）、数据刷新率 10 Hz（0.1 s）、标称最多 3 目标（0x0080 单目标 / 0x0090 多目标，默认单目标）。盲区、测距分辨率、角度分辨率与测距精度在官方资料中未公布，均保留未知。",
+        "en": "Official Datasheet V1.00 (§2.1, Table 4, §7) & Protocol V1.00 (§2.2.3–2.2.4) specify: 24–24.25 GHz FMCW (250 MHz sweep), 8 m max spec range (distinguished from 6 m in §7 wall-mount 1.5–2 m diagram), ±60° (120°) azimuth, ±30° (60°) elevation, 10 Hz (0.1 s) rate, and up to 3 nominal targets (0x0080 single / 0x0090 multi, single by default). Blind zone, range resolution, angular resolution, and ranging accuracy are unpublished in official docs and kept Unknown."
+      },
+      "limitations": {
+        "zh": "2D 多目标追踪模型：模组标称最多 3 目标（协议默认单目标），固件输出存在、target_frame 原子帧、分目标坐标/速度与 ESP 端房间多边形（zone_polygon）及 3 路区域占用判断。内部候选（v0.0.0-local.20261202）已通过 NVS 保留更新、COM8 单人有效无人、单人二维走动 USB/网页实时图与 HA 双卡片（Atomic Frame 与 Split Entities + 校准第 3 步“实时验证”）基本功能验收；公开 Alpha 二进制尚待真机确认。三目标同时上限、测距/坐标精度、全配置写入矩阵、BLE 与长测均未专项验证，不将单人验证等同多目标上限或精度达标。",
+        "en": "2D multi-target tracking model: module supports up to 3 nominal targets (single-target default in protocol); firmware exposes presence, atomic target_frame, split target sensors, and ESP-side room polygon (zone_polygon) & 3 occupancy areas. Internal candidate (v0.0.0-local.20261202) passed basic NVS-preserving update, COM8 valid absence, and single-person 2D walk USB/Web console & HA dual-card (Atomic Frame & Split Entities + Calibration Step 3 Live Verification) acceptance, while public Alpha binaries remain pending hardware confirmation. Simultaneous 3-target limit, ranging/coordinate accuracy, full config-write matrix, BLE, and soak tests are not claimed; single-target acceptance does not establish multi-target limits or calibrated accuracy."
+      },
+      "powerNote": {
+        "zh": "官方说明书 V1.00（表 1/表 4）与通信协议 V1.00（§1.2.1）：J1 Pin1 为 5V 供电（>200 mA），J2 Pin1 为 3.3V 供电（协议 §1.2.1 记 3.3V 供电 >200 mA；平均工作电流约 50 mA）。按所选排针接其中一路即可，切勿将 5V 与 3V3 同时接入雷达；UART 为 256000 bps（8N1）、3.3V TTL 电平，勿把 5V 供电与 3.3V UART 逻辑电平混淆。",
+        "en": "Official Datasheet V1.00 (Tables 1/4) & Protocol V1.00 (§1.2.1): J1 Pin1 is 5V supply (>200 mA) and J2 Pin1 is 3.3V supply (Protocol §1.2.1 specifies 3.3V >200 mA; avg ~50 mA). Use only one supply rail and never connect both 5V and 3V3 to the radar. UART is 256000 bps (8N1) 3.3V TTL—do not confuse 5V power supply with 3.3V UART logic levels."
+      },
+      "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2454",
+      "cardDocs": "https://github.com/zomco/mmwave-card/tree/main/docs/ld2454"
     }
   ],
   "boards": [
