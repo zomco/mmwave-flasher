@@ -299,6 +299,57 @@
       "cardDocs": "https://github.com/zomco/mmwave-card/tree/main/docs/ld2452"
     },
     {
+      "id": "ld2453",
+      "name": "LD2453",
+      "dimension": "2D",
+      "status": "Completed",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2453-esp32c3.factory.yaml",
+      "image": "device-artwork/radar-placeholder.png",
+      "imageStatus": "placeholder",
+      "baudRate": 256000,
+      "power": "3V3",
+      "description": {
+        "zh": "二维平面位置、速度与存在检测，最多三个目标。",
+        "en": "2D plan position, speed, and presence, up to three targets."
+      },
+      "range": {
+        "zh": "随附协议 V1.03 未给出最远距离",
+        "en": "Bundled protocol V1.03 does not state a maximum range"
+      },
+      "detectionSpecs": {
+        "horizontalAngle": {
+          "zh": "±40°（组件文档引用数据手册 §6，天线法线为 0°）",
+          "en": "±40° (component docs cite datasheet §6, antenna normal at 0°)"
+        },
+        "verticalAngle": null,
+        "rangeResolution": null,
+        "angleResolution": null,
+        "positionInterval": null
+      },
+      "specificationSource": {
+        "label": {
+          "zh": "LD2453 通信协议 V1.03",
+          "en": "LD2453 protocol V1.03"
+        },
+        "url": "https://github.com/zomco/mmwave-component/blob/main/docs/ld2453/ld2453-%E9%80%9A%E4%BF%A1%E5%8D%8F%E8%AE%AE.txt"
+      },
+      "specificationNote": {
+        "zh": "供电、IO、波特率和最多三个目标输出来自随附协议 V1.03。方位 ±40° 只引用组件文档对数据手册 §6 的转述。状态表中的 6 m、俯仰 ±30° 和 0.72 m 没有在随附协议里复述，因此这里不写成已核规格。协议示例里的 320 mm 是一帧上报的分辨率，不是固定规格。",
+        "en": "Supply, IO, baud and the three-target output come from bundled protocol V1.03. The ±40° azimuth is only the component doc's citation of datasheet §6. The status table's 6 m, ±30° elevation and 0.72 m are not restated in that protocol, so they are not shown as checked figures. A 320 mm value in the protocol is one reported frame, not a fixed specification."
+      },
+      "limitations": {
+        "zh": "随附协议给出最多三个目标，但同时多目标、测距精度、耐久、BLE 和实机页面显示都还不是已验收能力。组件文档记录约 20° 扇区旋转，yaw 不能校正。俯仰角和固定距离分辨率未在随附协议中给出。",
+        "en": "The bundled protocol reports up to three targets, but simultaneous multi-target behavior, ranging accuracy, durability, BLE, and live-page display are not accepted capabilities. Component docs record an about-20° fan rotation that yaw cannot correct. Elevation and a fixed range resolution are not stated in the bundled protocol."
+      },
+      "powerNote": {
+        "zh": "J1-1 RX，J1-2 TX，J1-3 GND，J1-4 3.3 V。供电为 3.3 V 且大于 200 mA。IO 为 3.3 V，不要把 5 V 接到本型号电源或 IO。",
+        "en": "J1-1 RX, J1-2 TX, J1-3 GND, J1-4 3.3 V. Supply is 3.3 V at more than 200 mA. IO is 3.3 V; do not feed 5 V into this model's supply or IO."
+      },
+      "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2453",
+      "cardDocs": "https://github.com/zomco/mmwave-card/tree/main/docs/ld2453"
+    },
+    {
       "id": "ld2454",
       "name": "LD2454",
       "dimension": "2D",

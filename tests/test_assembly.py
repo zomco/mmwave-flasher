@@ -19,6 +19,7 @@ PROJECT_NAMES = {
     'ld2410b': 'mmwave.ld2410b',
     'ld2420': 'mmwave.ld2420',
     'ld2452': 'mmwave.ld2452',
+    'ld2453': 'mmwave.ld2453',
     'ld2454': 'mmwave.ld2454',
 }
 
@@ -45,8 +46,8 @@ class AssemblyTests(unittest.TestCase):
         self.assertEqual(len(self.target_ids), len(set(self.target_ids)))
         self.assertEqual(storefront_ids, self.target_ids)
         self.assertTrue({'r60abd1', 'ld2450', 'ld2410c'}.issubset(self.target_ids))
-        if 'ld2454' in self.target_ids:
-            self.assertEqual(self.target_ids, ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2454'])
+        if 'ld2453' in self.target_ids:
+            self.assertEqual(self.target_ids, ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454'])
 
         self.manifests = {}
         self.artifacts = self._write_build_set(self.version, factory_fn=initial_factory_bytes, ota_fn=initial_ota_bytes)
@@ -195,18 +196,18 @@ class AssemblyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Expected one manifest'):
             r.firmware.package(partial, self.root / 'partial-out', self.version, 'a' * 40, '2026.9.1')
 
-    def test_seven_model_alpha9_package_and_missing_or_tampered_ld2454_failure(self):
+    def test_proposed_catalog_package_and_missing_or_tampered_ld2454_failure(self):
         self._write_build_set('v0.1.0-alpha.9', factory_fn=lambda m: f'{m}-alpha9-factory'.encode('ascii'), ota_fn=lambda m: f'{m}-alpha9-ota'.encode('ascii'))
         missing = self.root / 'missing-ld2454'
-        for model_id in ('r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452'):
+        for model_id in ('r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453'):
             r.shutil.copytree(self._build_dir(model_id), missing / f'{model_id}-ESP32-C3')
         with self.assertRaisesRegex(ValueError, 'Expected one manifest'):
             r.firmware.package(missing, self.root / 'missing-ld2454-out', 'v0.1.0-alpha.9', 'd' * 40, '2026.9.1')
 
         alpha9 = self.package(self.root / 'alpha9', 'v0.1.0-alpha.9', 'd' * 40, '2026.9.1')
         meta9 = r.read(alpha9 / 'release.json')
-        self.assertEqual([fw['radarId'] for fw in meta9['firmware']], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2454'])
-        self.assertEqual(len(meta9['files']), 21)
+        self.assertEqual([fw['radarId'] for fw in meta9['firmware']], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454'])
+        self.assertEqual(len(meta9['files']), 24)
 
         tampered = self.root / 'tampered-alpha9'
         r.shutil.copytree(alpha9, tampered)
@@ -218,6 +219,29 @@ class AssemblyTests(unittest.TestCase):
         site_bad = self.root / 'site-bad'
         with self.assertRaisesRegex(ValueError, 'checksum'):
             r.assemble('none', site_bad, local_releases=tampered)
+
+
+    def test_missing_or_tampered_ld2453_is_rejected(self):
+        self._write_build_set('v0.0.0-alpha.0', factory_fn=lambda m: f'{m}-drill-factory'.encode('ascii'), ota_fn=lambda m: f'{m}-drill-ota'.encode('ascii'))
+        missing = self.root / 'missing-ld2453'
+        for model_id in ('r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2454'):
+            r.shutil.copytree(self._build_dir(model_id), missing / f'{model_id}-ESP32-C3')
+        with self.assertRaisesRegex(ValueError, 'Expected one manifest'):
+            r.firmware.package(missing, self.root / 'missing-ld2453-out', 'v0.0.0-alpha.0', 'e' * 40, '2026.9.1')
+
+        packed = self.package(self.root / 'drill-ld2453', 'v0.0.0-alpha.0', 'e' * 40, '2026.9.1')
+        meta = r.read(packed / 'release.json')
+        self.assertEqual([fw['radarId'] for fw in meta['firmware']], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454'])
+        self.assertEqual(len(meta['files']), 24)
+        tampered = self.root / 'tampered-ld2453'
+        r.shutil.copytree(packed, tampered)
+        with zipfile.ZipFile(tampered / 'firmware-bundle.zip', 'r') as zin, zipfile.ZipFile(tampered / 'bad.zip', 'w') as zout:
+            for item in zin.infolist():
+                data = b'tampered-ld2453' if item.filename == 'ld2453-ESP32-C3/factory.bin' else zin.read(item.filename)
+                zout.writestr(item, data)
+        (tampered / 'bad.zip').replace(tampered / 'firmware-bundle.zip')
+        with self.assertRaisesRegex(ValueError, 'checksum'):
+            r.assemble('none', self.root / 'site-bad-ld2453', local_releases=tampered)
 
     def test_older_three_four_five_and_six_model_releases_remain_preserved_without_beta_alias(self):
         def make_legacy_bundle(folder_dir, ver, ids, published_at):
@@ -262,11 +286,10 @@ class AssemblyTests(unittest.TestCase):
         alpha7 = make_legacy_bundle(self.root / 'legacy-alpha7', 'v0.1.0-alpha.7', ('r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420'), '2026-12-01T17:00:00Z')
         alpha8 = make_legacy_bundle(self.root / 'legacy-alpha8', 'v0.1.0-alpha.8', ('r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452'), '2026-12-02T00:00:00Z')
 
-        self._write_build_set('v0.1.0-alpha.9', factory_fn=lambda m: f'{m}-alpha9-factory'.encode('ascii'), ota_fn=lambda m: f'{m}-alpha9-ota'.encode('ascii'))
-        alpha9 = self.package(self.root / 'current-alpha9', 'v0.1.0-alpha.9', 'c' * 40, '2026.9.1')
-        cur_meta = r.read(alpha9 / 'release.json')
-        cur_meta['publishedAt'] = '2026-12-02T12:00:00Z'
-        r.write(alpha9 / 'release.json', cur_meta)
+        # Published v0.1.0-alpha.9 history stays seven models. The proposed
+        # eight-model catalog is covered by the package test above, not by
+        # rewriting this historical fixture.
+        alpha9 = make_legacy_bundle(self.root / 'current-alpha9', 'v0.1.0-alpha.9', ('r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2454'), '2026-12-02T12:00:00Z')
 
         bundles = {'v0.1.0-alpha.5': alpha5, 'v0.1.0-alpha.6': alpha6, 'v0.1.0-alpha.7': alpha7, 'v0.1.0-alpha.8': alpha8, 'v0.1.0-alpha.9': alpha9}
         history = [

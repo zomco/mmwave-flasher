@@ -19,6 +19,7 @@ const persist = (key, value) => { try { localStorage.setItem(key, value); } catc
 const yamlExamples = {
   r60abd1: 'type: custom:mmwave-card\nradar_model: r60abd1\npresence_entity: binary_sensor.REPLACE_presence\nx_entity: sensor.REPLACE_raw_x\ny_entity: sensor.REPLACE_raw_y\nz_entity: sensor.REPLACE_raw_z\nroom_w: 400\nroom_d: 350',
   ld2452: 'type: custom:mmwave-card\nradar_model: ld2452\npresence_entity: binary_sensor.REPLACE_presence\nframe_entity: sensor.REPLACE_target_frame\npolygon_entity: text.REPLACE_polygon_config\nroom_w: 400\nroom_d: 350',
+  ld2453: 'type: custom:mmwave-card\nradar_model: ld2453\npresence_entity: binary_sensor.REPLACE_presence\ntarget_1_x_entity: sensor.REPLACE_target_1_x\ntarget_1_y_entity: sensor.REPLACE_target_1_y\nroom_w: 400\nroom_d: 350',
   ld2454: 'type: custom:mmwave-card\nradar_model: ld2454\npresence_entity: binary_sensor.REPLACE_presence\nframe_entity: sensor.REPLACE_target_frame\npolygon_entity: text.REPLACE_zone_polygon\nroom_w: 400\nroom_d: 350',
 };
 
@@ -67,7 +68,7 @@ export function Wiring({ radar, board, t, language }) {
     {board.pinMap && <><div className="flex flex-wrap gap-2 text-xs">{board.pinMap.map((p) => <span key={p.id}><span className="pin-dot" style={{ background: p.color }} />{p.label}</span>)}</div><p className="notice mt-3">{language === 'zh' ? 'USB 朝上、元件面朝前。仅为仓库参考布局，非通用接线认证；请核对实物丝印。每排两个孔属于同一引脚。' : 'USB at top, component side facing you. Repository reference layout only, not universal wiring certification. Match physical labels; two holes per row are one pin.'}</p></>}
     <div className="mt-3 flex flex-wrap gap-2"><a className="secondary-button" href={asset(board.reference)} target="_blank" rel="noreferrer">{t.reference}</a><a className="secondary-button" href={asset(board.frontReference)} target="_blank" rel="noreferrer">{t.frontReference}</a></div></div><div><table className="wiring-table"><thead><tr><th>{t.controller}</th><th>{t.radar}</th></tr></thead><tbody>{rows.map(([from, to, color]) => <tr key={from}><td><span className="pin-dot" style={{ background: color }} />{from}</td><td>{from.startsWith('UART_RX') ? '←' : '→'} {to}</td></tr>)}</tbody></table><p className="notice mt-3">{textFor(radar.powerNote, language)}</p><p className="muted mt-2 text-xs">UART: {radar.baudRate} bps · 8N1 · {unusedSupply} {language === 'zh' ? '不接本型号电源' : 'not used for this radar supply'}</p></div></div></div>;
 }
-function Flash({ radar, board, wiringConfirmed, t, portHeld, blockedMessage, candidateMode }) {
+export function Flash({ radar, board, wiringConfirmed, t, portHeld, blockedMessage, candidateMode }) {
   const [releases, setReleases] = useState([]);
   const [state, setState] = useState('loading');
   const [retry, setRetry] = useState(0);
