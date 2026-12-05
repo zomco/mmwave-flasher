@@ -11,6 +11,7 @@ import {
 const HELLO_WAIT_MS = 8000;
 const RECORD_MAX = 240;
 const LOG_MAX = 80;
+const ATTEMPT_MAX = 8;
 
 export function supportReport(serial, isSecureContext) {
   if (!isSecureContext) return { ok: false, reason: 'insecure_context' };
@@ -48,6 +49,7 @@ export class ConsoleSession {
     this.transport = null;
     this.detach = null;
     this.mode = 'hardware';
+    this.publishedBuild = null;
     this.layers = emptyLayers();
     this.identity = null;
     this.bootId = null;
@@ -76,6 +78,8 @@ export class ConsoleSession {
     this.lastError = null;
     this.connectedAt = null;
     this.generation = 0;
+    this.attemptSeq = 0;
+    this.attempts = [];
     this.onChange = options.onChange || (() => {});
   }
 
@@ -277,6 +281,130 @@ export class ConsoleSession {
     return Boolean(item && item.supported !== false);
   }
 
+  beginAttempt() {
+    this.attemptSeq += 1;
+    this.attempts.push({
+      id: this.attemptSeq,
+      current: true,
+      startedMs: this.now(),
+      outcome: 'starting',
+      steps: [],
+      lastInit: null,
+      failure: null,
+      identity: null,
+      responses: 0,
+      observations: 0,
+      lastResponseMs: null,
+      lastObservationMs: null,
+      heartbeat: { state: 'not_started', okCount: 0, lastOkMs: null },
+      endedMs: null,
+    });
+    if (this.attempts.length > ATTEMPT_MAX) this.attempts.splice(0, this.attempts.length - ATTEMPT_MAX);
+  }
+
+  currentAttempt() {
+    const attempt = this.attempts[this.attempts.length - 1];
+    return attempt && attempt.current ? attempt : null;
+  }
+
+  noteStep(name, state, code) {
+    const attempt = this.currentAttempt();
+    if (!attempt) return;
+    attempt.steps.push({
+      name,
+      state,
+      code: code || null,
+      atMs: this.now() - attempt.startedMs,
+    });
+    if (state === 'ok' && ['hello', 'capabilities', 'actions', 'config', 'subscribe', 'status', 'device_info'].includes(name)) {
+      attempt.lastInit = name;
+    }
+  }
+
+  noteAcceptedResponse(info) {
+    const attempt = this.currentAttempt();
+    if (!attempt) return;
+    attempt.responses += 1;
+    attempt.lastResponseMs = this.now() - attempt.startedMs;
+    if (info && info.code === CODE.PING && info.ok === true) {
+      attempt.heartbeat.state = 'ok';
+      attempt.heartbeat.okCount += 1;
+      attempt.heartbeat.lastOkMs = attempt.lastResponseMs;
+    }
+  }
+
+  noteObservation() {
+    const attempt = this.currentAttempt();
+    if (!attempt) return;
+    attempt.observations += 1;
+    attempt.lastObservationMs = this.now() - attempt.startedMs;
+  }
+
+  rememberAttemptIdentity() {
+    const attempt = this.currentAttempt();
+    if (!attempt || !this.identity) return;
+    attempt.identity = {
+      configured_model: this.identity.configured_model || null,
+      dimension: this.identity.dimension || null,
+      firmware_version: this.identity.firmware_version || null,
+    };
+  }
+
+  failInit(name, code) {
+    const reason = code || 'failed';
+    this.noteStep(name, 'failed', reason);
+    const attempt = this.currentAttempt();
+    if (attempt && attempt.outcome === 'starting') {
+      attempt.failure = { step: name, code: reason, scope: name };
+      attempt.outcome = 'init_failed';
+    }
+    this.lastError = {
+      scope: name,
+      code: reason,
+      hint: name === 'hello' && reason === 'timeout' ? 'no_protocol_response' : null,
+    };
+    if (reason === 'VERSION_UNSUPPORTED') this.layers.protocol = 'incompatible';
+    else if (name === 'hello' && (reason === 'timeout' || reason === 'no_response')) this.layers.protocol = 'no_response';
+    else this.layers.protocol = 'failed';
+    this.emit();
+  }
+
+  markSessionExpired(code) {
+    this.layers.protocol = 'session_expired';
+    const attempt = this.currentAttempt();
+    if (!attempt || attempt.outcome !== 'online') return;
+    attempt.outcome = 'session_expired';
+    attempt.failure = { step: 'session', code: code || 'session_expired', scope: 'lease' };
+    this.lastError = { scope: 'session', code: 'session_expired', hint: null };
+  }
+
+  finishAttempt(outcome) {
+    const attempt = this.currentAttempt();
+    if (!attempt) return;
+    if (attempt.outcome === 'starting' || attempt.outcome === 'online') attempt.outcome = outcome;
+    attempt.current = false;
+    attempt.endedMs = this.now() - attempt.startedMs;
+  }
+
+  connectionSummary() {
+    return this.attempts.map((attempt) => ({
+      id: attempt.id,
+      current: attempt.current,
+      historical: !attempt.current,
+      outcome: attempt.outcome,
+      lastInit: attempt.lastInit,
+      failure: attempt.failure,
+      identity: attempt.identity,
+      responses: attempt.responses,
+      observations: attempt.observations,
+      lastResponseMs: attempt.lastResponseMs,
+      heartbeat: attempt.heartbeat,
+      lastObservationMs: attempt.lastObservationMs,
+      endedMs: attempt.endedMs,
+      steps: attempt.steps,
+    }));
+  }
+
   async attach(transport, options = {}) {
     const mode = options.mode || 'hardware';
     const detach = options.detach || null;
@@ -297,25 +425,31 @@ export class ConsoleSession {
     this.wifi = null;
     this.status = null;
     this.jobs = [];
-    this.client = this.clientFactory(transport, {
+    this.beginAttempt();
+    let opened = null;
+    opened = this.clientFactory(transport, {
       clock: this.clock,
       helloTimeout: this.helloTimeout,
       rpcTimeout: this.rpcTimeout,
       onEvent: (frame) => {
-        if (generation !== this.generation) return;
+        if (generation !== this.generation || this.client !== opened) return;
         this.takeEvent(frame);
       },
+      onDiagnostic: (info) => {
+        if (generation !== this.generation || this.client !== opened) return;
+        this.noteAcceptedResponse(info);
+      },
     });
+    this.client = opened;
     if (transport.start) transport.start();
     this.emit();
+    let opening = 'hello';
     try {
       const hello = await this.client.hello({ client: { name: 'mmwave-web-console', version: '0.3.0' }, nonce: nonce(), minorMax: 0 });
       if (generation !== this.generation) return { ok: false, reason: 'stale_generation' };
       if (!hello.json || hello.json.ok !== true) {
         const code = hello.json && hello.json.error ? hello.json.error.code : 'handshake_failed';
-        this.layers.protocol = code === 'VERSION_UNSUPPORTED' ? 'incompatible' : 'failed';
-        this.lastError = { scope: 'hello', code };
-        this.emit();
+        this.failInit('hello', code);
         return { ok: false, reason: code };
       }
       const result = hello.json.result;
@@ -329,6 +463,8 @@ export class ConsoleSession {
       this.layers.protocol = 'online';
       this.layers.radar = 'waiting_first_frame';
       this.connectedAt = this.now();
+      this.noteStep('hello', 'ok');
+      this.rememberAttemptIdentity();
       this.save = rememberDevice(this.save, Object.assign({}, this.identity, { boot_id: this.bootId }), this.sessionId);
       const model = this.identity.configured_model;
       if (this.draftModel && model && this.draftModel !== model) {
@@ -338,27 +474,83 @@ export class ConsoleSession {
         this.incomingConfig = null;
         this.fieldErrors = {};
       }
-      await this.loadCapabilities();
-      const config = await this.readConfig(null);
-      if (!config.ok && config.reason !== 'pending_save') throw new Error(config.reason || 'config_read_failed');
-      const subscribed = await this.subscribe();
-      if (!subscribed) throw new Error('subscribe_failed');
-      try { await this.refreshStatus(); } catch { /* status is not required to view identity */ }
+      opening = 'capabilities';
+      try {
+        await this.loadCapabilities();
+      } catch (error) {
+        if (generation !== this.generation) return { ok: false, reason: 'stale_generation' };
+        const code = error && error.message ? error.message : 'capabilities_failed';
+        this.failInit('capabilities', code);
+        return { ok: false, reason: code };
+      }
+      opening = 'config';
+      let config;
+      try {
+        config = await this.readConfig(null);
+      } catch (error) {
+        if (generation !== this.generation) return { ok: false, reason: 'stale_generation' };
+        const code = error && error.message ? error.message : 'config_read_failed';
+        this.failInit('config', code);
+        return { ok: false, reason: code };
+      }
+      if (generation !== this.generation) return { ok: false, reason: 'stale_generation' };
+      if (!config.ok && config.reason === 'pending_save') {
+        this.noteStep('config', 'skipped', 'pending_save');
+      } else if (!config.ok) {
+        this.failInit('config', config.code || config.reason || 'config_read_failed');
+        return { ok: false, reason: config.reason || 'config_read_failed' };
+      } else {
+        this.noteStep('config', 'ok');
+      }
+      opening = 'subscribe';
+      let subscribed;
+      try {
+        subscribed = await this.subscribe();
+      } catch (error) {
+        if (generation !== this.generation) return { ok: false, reason: 'stale_generation' };
+        const code = error && error.message ? error.message : 'subscribe_failed';
+        this.failInit('subscribe', code);
+        return { ok: false, reason: code };
+      }
+      if (!subscribed.ok) {
+        this.failInit('subscribe', subscribed.code || 'subscribe_failed');
+        return { ok: false, reason: subscribed.code || 'subscribe_failed' };
+      }
+      this.noteStep('subscribe', 'ok');
+      try {
+        await this.refreshStatus();
+        this.noteStep('status', 'ok');
+      } catch (error) {
+        this.noteStep('status', 'failed', error && error.message ? error.message : 'status_failed');
+      }
       try {
         const frame = await this.ownedRequest({ client: this.client, generation, bootId: this.bootId }, CODE.DEVICE_INFO, {});
         if (generation !== this.generation) return { ok: false, reason: 'stale_generation' };
-        if (frame.json?.ok) this.mergeDeviceInfo(frame.json.result);
-      } catch { /* Optional identity details do not block live observations. */ }
+        if (frame.json?.ok) {
+          this.mergeDeviceInfo(frame.json.result);
+          this.rememberAttemptIdentity();
+          this.noteStep('device_info', 'ok');
+        } else {
+          const code = frame.json && frame.json.error ? frame.json.error.code : 'device_info_failed';
+          this.noteStep('device_info', 'failed', code);
+        }
+      } catch (error) {
+        this.noteStep('device_info', 'failed', error && error.message ? error.message : 'device_info_failed');
+      }
+      if (generation !== this.generation) return { ok: false, reason: 'stale_generation' };
       this.client.startHeartbeat();
+      this.noteStep('heartbeat', 'scheduled');
+      const scheduled = this.currentAttempt();
+      if (scheduled && scheduled.heartbeat.state === 'not_started') scheduled.heartbeat.state = 'scheduled';
+      const attempt = this.currentAttempt();
+      if (attempt && attempt.outcome === 'starting') attempt.outcome = 'online';
       this.emit();
       return { ok: true, identity: this.identity, simulation: this.mode !== 'hardware' };
     } catch (error) {
       if (generation !== this.generation) return { ok: false, reason: 'stale_generation' };
       const message = error && error.message ? error.message : 'handshake_failed';
-      this.layers.protocol = message === 'timeout' ? 'no_response' : 'failed';
-      this.lastError = { scope: 'hello', code: message, hint: message === 'timeout' ? 'no_protocol_response' : 'handshake_failed' };
-      this.emit();
-      return { ok: false, reason: message };
+      if (!this.currentAttempt()?.failure) this.failInit(opening, message);
+      return { ok: false, reason: this.lastError && this.lastError.code ? this.lastError.code : message };
     }
   }
 
@@ -366,12 +558,15 @@ export class ConsoleSession {
     const page = await this.readPages(CODE.CAPABILITIES_LIST);
     this.capabilities = page.items;
     this.capRevision = page.revision;
+    this.noteStep('capabilities', 'ok');
     this.actions = [];
     try {
       const actions = await this.readPages(CODE.ACTIONS_LIST);
       this.actions = actions.items;
+      this.noteStep('actions', 'ok');
     } catch (error) {
       this.actions = [];
+      this.noteStep('actions', 'failed', error && error.message ? error.message : 'actions_failed');
     }
   }
 
@@ -408,7 +603,10 @@ export class ConsoleSession {
     do {
       const frame = await this.call(() => this.client.readConfig(next));
       if (!this.readStillCurrent(generation, options.flowId)) return { ok: false, reason: 'stale_generation' };
-      if (!frame.json || frame.json.ok !== true) return { ok: false, reason: 'config_read_failed' };
+      if (!frame.json || frame.json.ok !== true) {
+        const code = frame.json && frame.json.error ? frame.json.error.code : null;
+        return { ok: false, reason: 'config_read_failed', code };
+      }
       const result = frame.json.result;
       if (revision != null && result.revision !== revision) return { ok: false, reason: 'revision_changed_mid_page' };
       revision = result.revision;
@@ -434,7 +632,9 @@ export class ConsoleSession {
       { id: 'logs', max_rate_hz: 2 },
     ];
     const frame = await this.call(() => this.client.subscribe(streams, 8000));
-    return Boolean(frame.json && frame.json.ok);
+    const ok = Boolean(frame.json && frame.json.ok);
+    const code = ok ? null : (frame.json && frame.json.error && frame.json.error.code) || 'subscribe_failed';
+    return { ok, code };
   }
 
   takeEvent(frame) {
@@ -453,6 +653,7 @@ export class ConsoleSession {
         targets: body.targets,
       });
       if (this.observations.length > RECORD_MAX) this.observations.splice(0, this.observations.length - RECORD_MAX);
+      this.noteObservation();
     } else if (frame.code === CODE.LOG) {
       this.logs.push(redact(frame.json));
       if (this.logs.length > LOG_MAX) this.logs.splice(0, this.logs.length - LOG_MAX);
@@ -497,7 +698,7 @@ export class ConsoleSession {
     const before = this.freshnessStamp();
     if (this.client) this.client.poll(this.now());
     if (this.client && this.layers.protocol === 'online' && (!this.client.sessionLive || this.client.sessionExpired(this.now()))) {
-      this.layers.protocol = 'session_expired';
+      this.markSessionExpired('session_expired');
     }
     this.syncDataLayers();
     if (before !== this.freshnessStamp()) this.emit();
@@ -906,10 +1107,12 @@ export class ConsoleSession {
 
   async refreshStatus() {
     const frame = await this.call(() => this.client.request(CODE.STATUS_GET, {}));
-    if (frame.json && frame.json.ok) {
-      this.status = redact(frame.json.result);
-      this.syncDataLayers();
+    if (!frame.json || frame.json.ok !== true) {
+      const code = frame.json && frame.json.error ? frame.json.error.code : 'status_rejected';
+      throw new Error(code);
     }
+    this.status = redact(frame.json.result);
+    this.syncDataLayers();
     this.emit();
     return this.status;
   }
@@ -1206,7 +1409,7 @@ export class ConsoleSession {
     if (!this.client) return { ok: false, reason: 'not_attached' };
     this.client.poll(this.now());
     if (!this.client.sessionLive || this.client.sessionExpired(this.now())) {
-      this.layers.protocol = 'session_expired';
+      this.markSessionExpired('session_expired');
       this.emit();
       return { ok: false, reason: 'session_expired', rehello: true };
     }
@@ -1216,10 +1419,38 @@ export class ConsoleSession {
       this.emit();
       return { ok: true };
     } catch (error) {
-      this.layers.protocol = 'session_expired';
+      const message = error && error.message ? error.message : 'ping_failed';
+      const attempt = this.currentAttempt();
+      if (attempt) attempt.heartbeat.failure = message;
+      this.markSessionExpired('session_expired');
       this.emit();
-      return { ok: false, reason: error && error.message ? error.message : 'ping_failed', rehello: true };
+      return { ok: false, reason: message, rehello: true };
     }
+  }
+
+  setPublishedBuild(info) {
+    const commit = info && typeof info.commit === 'string' ? info.commit : '';
+    this.publishedBuild = /^[0-9a-f]{40}$/i.test(commit) ? {
+      commit: commit.toLowerCase(),
+      repository: typeof info.repository === 'string' ? info.repository : null,
+      componentPin: typeof info.componentPin === 'string' ? info.componentPin : null,
+    } : null;
+  }
+
+  buildIdentity() {
+    if (this.publishedBuild) {
+      return {
+        status: 'published',
+        commit: this.publishedBuild.commit,
+        repository: this.publishedBuild.repository,
+        component_pin: this.publishedBuild.componentPin,
+      };
+    }
+    return {
+      status: 'unknown',
+      commit: null,
+      note: 'No published build-info.json. This is not a commit SHA.',
+    };
   }
 
   diagnosticExport(options = {}) {
@@ -1230,7 +1461,7 @@ export class ConsoleSession {
       wifi.ip = wifi.ip ? '[hidden]' : wifi.ip;
       for (const key of ['mac_address','bssid']) if (wifi[key]) wifi[key] = '[hidden]';
     }
-    const identity = this.identity ? {
+    const identity = this.currentAttempt() && this.identity ? {
       configured_model: this.identity.configured_model,
       dimension: this.identity.dimension,
       firmware_version: this.identity.firmware_version,
@@ -1238,9 +1469,19 @@ export class ConsoleSession {
     } : null;
     return redact({
       exported_at: new Date().toISOString(),
+      diagnostic_format: 'connection-summary-1',
+      build: this.buildIdentity(),
       mode: this.mode,
       simulation: this.mode !== 'hardware',
       identity,
+      connection: {
+        responses: 'Accepted response frames after protocol checks. Error frames count. Write failures, timeouts, and events do not.',
+        lastInit: 'Last initialization step that succeeded. Starting the heartbeat timer is not one of these steps.',
+        heartbeat: 'scheduled means the timer started. okCount and lastOkMs change only after a successful PING response.',
+        transport_closed: 'The transport was closed. This does not prove an unplug or a physical USB fault.',
+        session_expired: 'The session lease ended. That alone does not prove a PING failed.',
+        attempts: this.connectionSummary(),
+      },
       layers: this.snapshot().layers,
       config_revision: this.configRevision,
       cap_revision: this.capRevision,
@@ -1287,6 +1528,9 @@ export class ConsoleSession {
     this.transport = null;
     this.wifiScan = null;
     this.detach = null;
+    this.rememberAttemptIdentity();
+    this.finishAttempt(this.layers.protocol === 'session_expired' ? 'session_expired' : 'transport_closed');
+    this.identity = null;
     this.layers = Object.assign({}, this.layers, {
       port: 'closed',
       protocol: 'offline',

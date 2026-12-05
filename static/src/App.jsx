@@ -147,6 +147,12 @@ export default function App() {
     const { session, coordinator } = consoleRef.current;
     session.onChange = setConsoleSnap;
     coordinator.onChange = setSerialSnap;
+    const buildInfo = new URL('build-info.json', document.baseURI);
+    fetch(buildInfo.href).then(async (response) => {
+      if (!response.ok) return;
+      session.setPublishedBuild(await response.json());
+      session.emit();
+    }).catch(() => {});
     const syncInstaller = () => {
       const dialog = document.querySelector('ewt-install-dialog');
       if (dialog) coordinator.noteInstallerHolding();

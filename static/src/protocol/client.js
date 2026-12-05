@@ -35,6 +35,7 @@ export class ProtocolClient {
     this.sessionDeadline = null;
     this.parser = new FrameParser();
     this.onEvent = options.onEvent || (() => {});
+    this.onDiagnostic = options.onDiagnostic || null;
     this.heartbeat = null;
     transport.onData((bytes) => this.ingest(bytes));
   }
@@ -101,6 +102,7 @@ export class ProtocolClient {
     }
     const pending = this.pending;
     this.finishPending(null, frame);
+    this.observeResponse(frame);
     if (!this.sessionLive && frame.code !== CODE.HELLO) {
       this.ignored++;
       pending.resolve(frame);
@@ -125,6 +127,19 @@ export class ProtocolClient {
     this.lastResponseAt = now;
     this.sessionDeadline = now + 15000;
     this.armLiveness();
+  }
+
+  observeResponse(frame) {
+    if (typeof this.onDiagnostic !== 'function') return;
+    try {
+      this.onDiagnostic({
+        code: frame.code,
+        ok: frame.json && frame.json.ok === true,
+        error: frame.json && frame.json.error ? frame.json.error.code : null,
+      });
+    } catch {
+      /* A diagnostic observer must not change request completion. */
+    }
   }
 
   sessionExpired(now = this.clock.now()) {
