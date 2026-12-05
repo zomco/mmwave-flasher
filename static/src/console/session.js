@@ -1530,7 +1530,6 @@ export class ConsoleSession {
     this.detach = null;
     this.rememberAttemptIdentity();
     this.finishAttempt(this.layers.protocol === 'session_expired' ? 'session_expired' : 'transport_closed');
-    this.identity = null;
     this.layers = Object.assign({}, this.layers, {
       port: 'closed',
       protocol: 'offline',
