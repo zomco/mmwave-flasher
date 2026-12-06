@@ -243,7 +243,7 @@ class AssemblyTests(unittest.TestCase):
         self.assertEqual(len(meta['files']), 27)
         self.assertIn('ld2411s', [fw['radarId'] for fw in meta['firmware']])
         for name in ('factory.bin', 'ota.bin', 'manifest.json'):
-            self.assertIn(f'ld2411s-ESP32-C3/{name}', [f['path'] for f in meta['files']])
+            self.assertIn(f'ld2411s-ESP32-C3/{name}', meta['files'])
 
         tampered = self.root / 'tampered-ld2411s'
         r.shutil.copytree(packed, tampered)
