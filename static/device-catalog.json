@@ -405,6 +405,45 @@
       },
       "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2454",
       "cardDocs": "https://github.com/zomco/mmwave-card/tree/main/docs/ld2454"
+    },
+    {
+      "id": "ld2411s",
+      "name": "LD2411S",
+      "dimension": "1D",
+      "status": "Completed",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2411s-esp32c3.factory.yaml",
+      "image": "device-artwork/radar-placeholder.png",
+      "imageStatus": "placeholder",
+      "baudRate": 256000,
+      "power": null,
+      "description": {
+        "zh": "1D 运动与微动检测及径向距离（单目标）；卡片显示 1D 距离与真实不可用/未知状态",
+        "en": "1D motion and micro-motion detection with radial distance (single target); card renders 1D distance and explicit unavailable/unknown states"
+      },
+      "range": null,
+      "detectionSpecs": {
+        "horizontalAngle": null,
+        "verticalAngle": null,
+        "rangeResolution": null,
+        "angleResolution": null,
+        "positionInterval": null
+      },
+      "specificationSource": null,
+      "specificationNote": {
+        "zh": "检测距离、角度与分辨率未按手册逐项核验，保持未知，不能当作产品规格。固件按 256000 bps、1D 径向距离与单目标接入。",
+        "en": "Range, angle and resolution have not been checked against the manual and stay Unknown; they are not product specifications. The firmware integrates 1D presence and radial distance at 256000 bps."
+      },
+      "limitations": {
+        "zh": "模组自身波特率必须与 ESP 侧的 256000 8N1 一致；只刷 ESP 固件不能恢复模组保存的通信设置。本型号不提供 BLE Improv 配网，可用入口为已保存的 Wi-Fi 凭据、MWCP WIFI_PROVISION 和 ESPHome 备援热点。HA 卡片需使用包含不可用状态修复的新版卡片。精度、长测、全部配置写入与浏览器矩阵未验证。",
+        "en": "The module's own baud rate must match the ESP side at 256000 8N1; flashing the ESP firmware alone does not restore the module's stored communication settings. BLE Improv provisioning is not available on this model; the remaining entries are stored Wi-Fi credentials, MWCP WIFI_PROVISION and the ESPHome fallback AP. Requires a newer mmwave-card release with the presence unknown/unavailable fix. Accuracy, soak, full configuration writes and browser matrices are not verified."
+      },
+      "powerNote": {
+        "zh": "供电与逻辑电平以实物和官方手册为准，此处不填写未核验数值；切勿将 5V 与 3V3 同时接入雷达。",
+        "en": "Supply and logic level follow the physical module and official manual; unverified figures are omitted. Never connect both 5V and 3V3 to the radar supply."
+      },
+      "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2411s",
+      "cardDocs": "https://github.com/zomco/mmwave-card/tree/main/docs/ld2411s"
     }
   ],
   "boards": [
