@@ -21,6 +21,7 @@ PROJECT_NAMES = {
     'ld2452': 'mmwave.ld2452',
     'ld2453': 'mmwave.ld2453',
     'ld2454': 'mmwave.ld2454',
+    'ld2411s': 'mmwave.ld2411s',
 }
 
 
@@ -46,7 +47,9 @@ class AssemblyTests(unittest.TestCase):
         self.assertEqual(len(self.target_ids), len(set(self.target_ids)))
         self.assertEqual(storefront_ids, self.target_ids)
         self.assertTrue({'r60abd1', 'ld2450', 'ld2410c'}.issubset(self.target_ids))
-        if 'ld2453' in self.target_ids:
+        if 'ld2411s' in self.target_ids:
+            self.assertEqual(self.target_ids, ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s'])
+        elif 'ld2453' in self.target_ids:
             self.assertEqual(self.target_ids, ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454'])
 
         self.manifests = {}
@@ -199,15 +202,15 @@ class AssemblyTests(unittest.TestCase):
     def test_proposed_catalog_package_and_missing_or_tampered_ld2454_failure(self):
         self._write_build_set('v0.1.0-alpha.9', factory_fn=lambda m: f'{m}-alpha9-factory'.encode('ascii'), ota_fn=lambda m: f'{m}-alpha9-ota'.encode('ascii'))
         missing = self.root / 'missing-ld2454'
-        for model_id in ('r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453'):
+        for model_id in [m for m in self.target_ids if m != 'ld2454']:
             r.shutil.copytree(self._build_dir(model_id), missing / f'{model_id}-ESP32-C3')
         with self.assertRaisesRegex(ValueError, 'Expected one manifest'):
             r.firmware.package(missing, self.root / 'missing-ld2454-out', 'v0.1.0-alpha.9', 'd' * 40, '2026.9.1')
 
         alpha9 = self.package(self.root / 'alpha9', 'v0.1.0-alpha.9', 'd' * 40, '2026.9.1')
         meta9 = r.read(alpha9 / 'release.json')
-        self.assertEqual([fw['radarId'] for fw in meta9['firmware']], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454'])
-        self.assertEqual(len(meta9['files']), 24)
+        self.assertEqual([fw['radarId'] for fw in meta9['firmware']], self.target_ids)
+        self.assertEqual(len(meta9['files']), 3 * len(self.target_ids))
 
         tampered = self.root / 'tampered-alpha9'
         r.shutil.copytree(alpha9, tampered)
@@ -220,19 +223,61 @@ class AssemblyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'checksum'):
             r.assemble('none', site_bad, local_releases=tampered)
 
+    def test_nine_model_package_covers_ld2411s_and_rejects_missing_or_tampered_ld2411s(self):
+        """The ninth catalog target must be packaged and checksum-protected like the other eight."""
+        if 'ld2411s' not in self.target_ids:
+            self.skipTest('LD2411S is not a catalog target in this dependency')
+        version = 'v0.1.0-alpha.11'
+        self._write_build_set(version, factory_fn=lambda m: f'{m}-alpha11-factory'.encode('ascii'), ota_fn=lambda m: f'{m}-alpha11-ota'.encode('ascii'))
+
+        missing = self.root / 'missing-ld2411s'
+        for model_id in [m for m in self.target_ids if m != 'ld2411s']:
+            r.shutil.copytree(self._build_dir(model_id), missing / f'{model_id}-ESP32-C3')
+        with self.assertRaisesRegex(ValueError, 'Expected one manifest'):
+            r.firmware.package(missing, self.root / 'missing-ld2411s-out', version, 'f' * 40, '2026.9.1')
+
+        packed = self.package(self.root / 'alpha11', version, 'f' * 40, '2026.9.1')
+        meta = r.read(packed / 'release.json')
+        self.assertEqual([fw['radarId'] for fw in meta['firmware']], self.target_ids)
+        self.assertEqual(len(self.target_ids), 9)
+        self.assertEqual(len(meta['files']), 27)
+        self.assertIn('ld2411s', [fw['radarId'] for fw in meta['firmware']])
+        for name in ('factory.bin', 'ota.bin', 'manifest.json'):
+            self.assertIn(f'ld2411s-ESP32-C3/{name}', [f['path'] for f in meta['files']])
+
+        tampered = self.root / 'tampered-ld2411s'
+        r.shutil.copytree(packed, tampered)
+        with zipfile.ZipFile(tampered / 'firmware-bundle.zip', 'r') as zin, zipfile.ZipFile(tampered / 'bad.zip', 'w') as zout:
+            for item in zin.infolist():
+                data = b'tampered-ld2411s' if item.filename == 'ld2411s-ESP32-C3/factory.bin' else zin.read(item.filename)
+                zout.writestr(item, data)
+        (tampered / 'bad.zip').replace(tampered / 'firmware-bundle.zip')
+        with self.assertRaisesRegex(ValueError, 'checksum'):
+            r.assemble('none', self.root / 'site-bad-ld2411s', local_releases=tampered)
+
+        tampered_ota = self.root / 'tampered-ld2411s-ota'
+        r.shutil.copytree(packed, tampered_ota)
+        with zipfile.ZipFile(tampered_ota / 'firmware-bundle.zip', 'r') as zin, zipfile.ZipFile(tampered_ota / 'bad.zip', 'w') as zout:
+            for item in zin.infolist():
+                data = b'tampered-ld2411s-ota' if item.filename == 'ld2411s-ESP32-C3/ota.bin' else zin.read(item.filename)
+                zout.writestr(item, data)
+        (tampered_ota / 'bad.zip').replace(tampered_ota / 'firmware-bundle.zip')
+        with self.assertRaisesRegex(ValueError, 'checksum'):
+            r.assemble('none', self.root / 'site-bad-ld2411s-ota', local_releases=tampered_ota)
+
 
     def test_missing_or_tampered_ld2453_is_rejected(self):
         self._write_build_set('v0.0.0-alpha.0', factory_fn=lambda m: f'{m}-drill-factory'.encode('ascii'), ota_fn=lambda m: f'{m}-drill-ota'.encode('ascii'))
         missing = self.root / 'missing-ld2453'
-        for model_id in ('r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2454'):
+        for model_id in [m for m in self.target_ids if m != 'ld2453']:
             r.shutil.copytree(self._build_dir(model_id), missing / f'{model_id}-ESP32-C3')
         with self.assertRaisesRegex(ValueError, 'Expected one manifest'):
             r.firmware.package(missing, self.root / 'missing-ld2453-out', 'v0.0.0-alpha.0', 'e' * 40, '2026.9.1')
 
         packed = self.package(self.root / 'drill-ld2453', 'v0.0.0-alpha.0', 'e' * 40, '2026.9.1')
         meta = r.read(packed / 'release.json')
-        self.assertEqual([fw['radarId'] for fw in meta['firmware']], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454'])
-        self.assertEqual(len(meta['files']), 24)
+        self.assertEqual([fw['radarId'] for fw in meta['firmware']], self.target_ids)
+        self.assertEqual(len(meta['files']), 3 * len(self.target_ids))
         tampered = self.root / 'tampered-ld2453'
         r.shutil.copytree(packed, tampered)
         with zipfile.ZipFile(tampered / 'firmware-bundle.zip', 'r') as zin, zipfile.ZipFile(tampered / 'bad.zip', 'w') as zout:

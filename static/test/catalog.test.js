@@ -2,9 +2,103 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { radars, boards, previewRadars, safeAssetPath, parseReleaseIndex, compatibleReleases, candidateReleases, defaultRelease, verifyManifest } from '../src/catalog.js';
 const make = (channel = 'alpha') => ({ id: `v1.0.0-${channel}.1`, version: `v1.0.0-${channel}.1`, channel, sourceCommit: 'a'.repeat(40), publishedAt: '2026-10-12T10:00:00Z', firmware: [{ radarId: 'r60abd1', chipFamily: 'ESP32-C3', boardIds: ['esp32-c3-supermini'], manifest: `firmware/v1.0.0-${channel}.1/r60abd1-ESP32-C3/manifest.json`, manifestSha256: 'b'.repeat(64) }] });
-test('only Completed 1D/2D ESP32-C3 hardware is listed', () => { assert.ok(radars.length); assert.deepEqual(radars.map((r) => r.id), ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454']); assert.ok(radars.every((r) => r.status === 'Completed' && ['1D', '2D'].includes(r.dimension))); assert.ok(boards.every((b) => b.uart.tx === 21 && b.uart.rx === 20)); assert.deepEqual(previewRadars(false).map((r) => r.id), radars.map((r) => r.id)); assert.equal(previewRadars('1').some((r) => r.status !== 'Completed'), false); });
-test('candidate preview deduplicates promoted models and keeps local candidates explicit', () => { const shown = previewRadars(true); assert.equal(shown.length, new Set(shown.map((r) => r.id)).size); assert.equal(shown.filter((r) => r.id === 'ld2420').length, 1); assert.equal(shown.filter((r) => r.id === 'ld2452').length, 1); assert.equal(shown.filter((r) => r.id === 'ld2454').length, 1); assert.ok(shown.some((r) => r.id === 'ld2450' && r.status === 'Completed')); assert.ok(shown.some((r) => r.id === 'ld2410b' && r.dimension === '1D' && r.status === 'Completed')); assert.ok(shown.some((r) => r.id === 'ld2420' && r.dimension === '1D' && r.status === 'Completed')); const previewLd2452 = shown.find((r) => r.id === 'ld2452'); assert.ok(previewLd2452 && previewLd2452.dimension === '2D' && previewLd2452.status === 'Completed'); assert.ok(previewLd2452.range && previewLd2452.detectionSpecs.horizontalAngle && previewLd2452.detectionSpecs.verticalAngle); const previewLd2454 = shown.find((r) => r.id === 'ld2454'); assert.ok(previewLd2454 && previewLd2454.dimension === '2D' && previewLd2454.status === 'Completed'); assert.ok(previewLd2454.range && previewLd2454.detectionSpecs.horizontalAngle && previewLd2454.detectionSpecs.verticalAngle); assert.ok(shown.some((r) => r.id === 'ld2411s' && r.dimension === '1D' && r.status === 'Testing')); assert.equal(shown.filter((r) => r.status === 'Completed').length, radars.length); const sample = shown.find((r) => r.status === 'Testing'); const ld2420 = radars.find((r) => r.id === 'ld2420'); const ld2452 = radars.find((r) => r.id === 'ld2452'); const ld2454 = radars.find((r) => r.id === 'ld2454'); assert.deepEqual(compatibleReleases([make()], sample, boards[0]), []); assert.deepEqual(candidateReleases([make()], sample, boards[0]), []); const ld2420Release = (channel = 'alpha') => ({ ...make(channel), firmware: [{ ...make(channel).firmware[0], radarId: 'ld2420' }] }); const ld2452Release = (channel = 'alpha') => ({ ...make(channel), firmware: [{ ...make(channel).firmware[0], radarId: 'ld2452' }] }); const ld2454Release = (channel = 'alpha') => ({ ...make(channel), firmware: [{ ...make(channel).firmware[0], radarId: 'ld2454' }] }); assert.deepEqual(candidateReleases([ld2420Release('local')], ld2420, boards[0]), []); assert.equal(compatibleReleases([ld2420Release()], ld2420, boards[0]).length, 1); assert.deepEqual(candidateReleases([ld2452Release('local')], ld2452, boards[0]), []); assert.equal(compatibleReleases([ld2452Release()], ld2452, boards[0]).length, 1); assert.deepEqual(candidateReleases([ld2454Release('local')], ld2454, boards[0]), []); assert.equal(compatibleReleases([ld2454Release()], ld2454, boards[0]).length, 1); });
-test('a local candidate resolves only its own Testing model', () => { const shown = previewRadars(true); const sample = shown.find((r) => r.id === 'ld2411s'); const other = shown.find((r) => r.id === 'ld2450'); const local = { ...make('local'), firmware: [{ ...make('local').firmware[0], radarId: 'ld2411s' }] }; const parsed = parseReleaseIndex({ schemaVersion: 1, releases: [local] }); assert.equal(candidateReleases(parsed, sample, boards[0]).length, 1); assert.equal(candidateReleases(parsed, sample, boards[0])[0].firmware.manifest, local.firmware[0].manifest); assert.deepEqual(candidateReleases(parsed, other, boards[0]), []); assert.deepEqual(candidateReleases(parsed, sample, { ...boards[0], id: 'other', chipFamily: 'ESP32' }), []); assert.deepEqual(candidateReleases(parsed, sample, { ...boards[0], id: 'other' }), []); assert.deepEqual(compatibleReleases(parsed, sample, boards[0]), []); assert.equal(radars.every((r) => r.status === 'Completed'), true); });
+const releaseFor = (radarId, channel = 'alpha') => ({ ...make(channel), firmware: [{ ...make(channel).firmware[0], radarId }] });
+
+test('only Completed 1D/2D ESP32-C3 hardware is listed', () => {
+  assert.ok(radars.length);
+  assert.deepEqual(radars.map((r) => r.id), ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s']);
+  assert.ok(radars.every((r) => r.status === 'Completed' && ['1D', '2D'].includes(r.dimension)));
+  assert.ok(boards.every((b) => b.uart.tx === 21 && b.uart.rx === 20));
+  assert.deepEqual(previewRadars(false).map((r) => r.id), radars.map((r) => r.id));
+  assert.equal(previewRadars('1').some((r) => r.status !== 'Completed'), false);
+});
+
+test('the public catalog lists nine models and the other eight are unchanged', () => {
+  const expected = ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s'];
+  assert.equal(radars.length, 9);
+  assert.deepEqual(radars.map((r) => r.id), expected);
+  // LD2411S is the ninth entry, appended after the eight that shipped earlier.
+  assert.equal(radars[radars.length - 1].id, 'ld2411s');
+  assert.equal(radars[radars.length - 1].status, 'Completed');
+  assert.equal(radars[radars.length - 1].dimension, '1D');
+  assert.equal(radars[radars.length - 1].chipFamily, 'ESP32-C3');
+  for (const id of expected.slice(0, 8)) {
+    assert.ok(radars.some((r) => r.id === id && r.status === 'Completed'), `${id} must stay Completed`);
+  }
+});
+
+test('LD2411S matches a formal Alpha asset', () => {
+  const ld2411s = radars.find((r) => r.id === 'ld2411s');
+  assert.ok(ld2411s, 'LD2411S must be in the public catalog');
+  assert.equal(ld2411s.status, 'Completed');
+  assert.equal(compatibleReleases([releaseFor('ld2411s', 'alpha')], ld2411s, boards[0]).length, 1);
+  // A Completed model must never resolve a local candidate.
+  assert.deepEqual(candidateReleases([releaseFor('ld2411s', 'local')], ld2411s, boards[0]), []);
+});
+
+test('candidate preview deduplicates promoted models and keeps local candidates explicit', () => {
+  const shown = previewRadars(true);
+  assert.equal(shown.length, new Set(shown.map((r) => r.id)).size, 'preview must not repeat a radar id');
+  for (const id of ['ld2420', 'ld2452', 'ld2454', 'ld2411s']) {
+    assert.equal(shown.filter((r) => r.id === id).length, 1, `${id} must appear exactly once`);
+  }
+  assert.ok(shown.some((r) => r.id === 'ld2450' && r.status === 'Completed'));
+  assert.ok(shown.some((r) => r.id === 'ld2410b' && r.dimension === '1D' && r.status === 'Completed'));
+  assert.ok(shown.some((r) => r.id === 'ld2420' && r.dimension === '1D' && r.status === 'Completed'));
+  const previewLd2452 = shown.find((r) => r.id === 'ld2452');
+  assert.ok(previewLd2452 && previewLd2452.dimension === '2D' && previewLd2452.status === 'Completed');
+  assert.ok(previewLd2452.range && previewLd2452.detectionSpecs.horizontalAngle && previewLd2452.detectionSpecs.verticalAngle);
+  const previewLd2454 = shown.find((r) => r.id === 'ld2454');
+  assert.ok(previewLd2454 && previewLd2454.dimension === '2D' && previewLd2454.status === 'Completed');
+  assert.ok(previewLd2454.range && previewLd2454.detectionSpecs.horizontalAngle && previewLd2454.detectionSpecs.verticalAngle);
+  // LD2411S is promoted now, so the preview shows it as Completed and drops the candidate copy.
+  const previewLd2411s = shown.find((r) => r.id === 'ld2411s');
+  assert.ok(previewLd2411s && previewLd2411s.dimension === '1D' && previewLd2411s.status === 'Completed');
+  assert.equal(shown.filter((r) => r.status === 'Completed').length, radars.length);
+
+  // A genuinely unpromoted model still shows as Testing.
+  const sample = shown.find((r) => r.status === 'Testing');
+  assert.ok(sample, 'at least one unpromoted Testing model must remain');
+  assert.equal(sample.status, 'Testing');
+  assert.deepEqual(compatibleReleases([make()], sample, boards[0]), []);
+  assert.deepEqual(candidateReleases([make()], sample, boards[0]), []);
+
+  const ld2420 = radars.find((r) => r.id === 'ld2420');
+  const ld2452 = radars.find((r) => r.id === 'ld2452');
+  const ld2454 = radars.find((r) => r.id === 'ld2454');
+  assert.deepEqual(candidateReleases([releaseFor('ld2420', 'local')], ld2420, boards[0]), []);
+  assert.equal(compatibleReleases([releaseFor('ld2420')], ld2420, boards[0]).length, 1);
+  assert.deepEqual(candidateReleases([releaseFor('ld2452', 'local')], ld2452, boards[0]), []);
+  assert.equal(compatibleReleases([releaseFor('ld2452')], ld2452, boards[0]).length, 1);
+  assert.deepEqual(candidateReleases([releaseFor('ld2454', 'local')], ld2454, boards[0]), []);
+  assert.equal(compatibleReleases([releaseFor('ld2454')], ld2454, boards[0]).length, 1);
+});
+
+test('a local candidate resolves only its own Testing model', () => {
+  const shown = previewRadars(true);
+  // Use a model that is genuinely still Testing, not a promoted one.
+  const sample = shown.find((r) => r.id === 'ld2412');
+  assert.ok(sample, 'ld2412 must still be a Testing candidate');
+  assert.equal(sample.status, 'Testing');
+  const other = shown.find((r) => r.id === 'ld2450');
+  const local = releaseFor('ld2412', 'local');
+  const parsed = parseReleaseIndex({ schemaVersion: 1, releases: [local] });
+  assert.equal(candidateReleases(parsed, sample, boards[0]).length, 1);
+  assert.equal(candidateReleases(parsed, sample, boards[0])[0].firmware.manifest, local.firmware[0].manifest);
+  assert.deepEqual(candidateReleases(parsed, other, boards[0]), []);
+  assert.deepEqual(candidateReleases(parsed, sample, { ...boards[0], id: 'other', chipFamily: 'ESP32' }), []);
+  assert.deepEqual(candidateReleases(parsed, sample, { ...boards[0], id: 'other' }), []);
+  assert.deepEqual(compatibleReleases(parsed, sample, boards[0]), []);
+  assert.equal(radars.every((r) => r.status === 'Completed'), true);
+});
+
+test('a Completed model never resolves a local candidate', () => {
+  for (const radar of radars) {
+    assert.equal(radar.status, 'Completed');
+    assert.deepEqual(candidateReleases([releaseFor(radar.id, 'local')], radar, boards[0]), [], `${radar.id} must refuse a local candidate`);
+  }
+});
+
 test('Alpha never selected implicitly', () => { assert.equal(defaultRelease([make()]), ''); assert.equal(defaultRelease([make(), make('beta')]), 'v1.0.0-beta.1'); });
 test('local candidate stays explicit and unpublished', () => { const local = make('local'); assert.equal(parseReleaseIndex({ schemaVersion: 1, releases: [local] })[0].channel, 'local'); assert.equal(defaultRelease([local, make()]), ''); assert.throws(() => parseReleaseIndex({ schemaVersion: 1, releases: [{ ...local, channel: 'beta' }] })); });
 test('incompatible or unaccepted hardware cannot get a release', () => { assert.equal(compatibleReleases([make()], radars[0], boards[0]).length, 1); assert.deepEqual(compatibleReleases([make()], { ...radars[0], status: 'Testing' }, boards[0]), []); assert.deepEqual(compatibleReleases([make()], radars[0], { ...boards[0], id: 'other' }), []); });
