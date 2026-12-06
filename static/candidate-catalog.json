@@ -286,8 +286,8 @@
       "baudRate": 256000,
       "power": null,
       "description": {
-        "zh": "目标检测与径向距离",
-        "en": "Target detection and radial distance"
+        "zh": "1D 运动/微动检测与径向距离（单目标）；候选已在一台设备上通过核心数据路径与网页显示验证",
+        "en": "1D motion/micro-motion detection and radial distance (single target); the candidate passed the core data path and page display on one device"
       },
       "range": null,
       "detectionSpecs": {
@@ -303,15 +303,15 @@
         "en": "Candidate preview. Range, angle and resolution have not been checked against the manual and are not product specifications."
       },
       "limitations": {
-        "zh": "未发布固件，不能从安装器下载。未做身份核验前不要刷写。",
-        "en": "Unpublished firmware. The installer offers no download. Do not flash before identity is verified."
+        "zh": "内部候选，未发布固件，不能从安装器下载。刷写前先做身份核验。模组自身波特率必须与 ESP 侧的 256000 8N1 一致；只刷 ESP 固件不能恢复模组保存的通信设置。HA 实际联动未验证。精度、长测、全部配置写入和浏览器矩阵未验证。",
+        "en": "Internal candidate. Unpublished firmware, so the installer offers no download. Verify identity before flashing. The module's own baud rate must match the ESP side at 256000 8N1; flashing the ESP firmware alone does not restore the module's stored communication settings. Home Assistant linkage is not verified. Accuracy, soak, full configuration writes and browser matrices are not verified."
       },
       "powerNote": {
         "zh": "供电与逻辑电平以实物和手册为准，此处不填写未核验数值。",
         "en": "Supply and logic level follow the physical module and its manual. Unverified numbers are omitted."
       },
       "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2411s",
-      "cardDocs": null
+      "cardDocs": "https://github.com/zomco/mmwave-card/tree/main/docs/ld2411s"
     },
     {
       "id": "ld2412",
