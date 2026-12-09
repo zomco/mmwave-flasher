@@ -1,6 +1,6 @@
 {
   "repository": "zomco/mmwave-component",
-  "revision": "f1fd667d254c49cfa9de057a60e135e00d6de2a9",
+  "revision": "03f2af98be854126318a4c8ee883c257dd152043",
   "runtimeContracts": [
     "docs/protocol/schema/mwcp-v1.schema.json",
     "docs/protocol/fixtures/r60abd1-capabilities.json"
