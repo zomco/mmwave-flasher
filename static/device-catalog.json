@@ -444,6 +444,45 @@
       },
       "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2411s",
       "cardDocs": "https://github.com/zomco/mmwave-card/tree/main/docs/ld2411s"
+    },
+    {
+      "id": "rd03e",
+      "name": "RD03E",
+      "dimension": "1D",
+      "status": "Completed",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/rd03e-esp32c3.factory.yaml",
+      "image": "device-artwork/radar-placeholder.png",
+      "imageStatus": "placeholder",
+      "baudRate": 256000,
+      "power": null,
+      "description": {
+        "zh": "1D 存在检测与径向距离。房间坐标是距离投影，不是实测二维坐标。",
+        "en": "1D presence and radial distance. Room coordinates are a projection, not a measured 2D position."
+      },
+      "range": null,
+      "detectionSpecs": {
+        "horizontalAngle": null,
+        "verticalAngle": null,
+        "rangeResolution": null,
+        "angleResolution": null,
+        "positionInterval": null
+      },
+      "specificationSource": null,
+      "specificationNote": {
+        "zh": "检测距离、角度和分辨率未在本轮按手册逐项核验，保持未知，不能当作产品规格。固件按 256000 bps、1D 径向距离接入。",
+        "en": "Range, angle and resolution were not rechecked against the manual in this round and stay Unknown. They are not product specifications. The firmware integrates 1D presence and radial distance at 256000 bps."
+      },
+      "limitations": {
+        "zh": "基本网页、标准 OTA 和单台 HA 卡片已通过。没有 BLE Improv；可用入口是已保存的 Wi-Fi、MWCP WIFI_PROVISION 和 ESPHome 备援热点。定时启动确认、异常回滚、断电、长连接和诊断未验证。",
+        "en": "Basic web, standard OTA and one Home Assistant card passed. BLE Improv is absent; stored Wi-Fi, MWCP WIFI_PROVISION and the ESPHome fallback AP remain. Timed boot confirmation, crash rollback, power loss, soak and diagnostics are not verified."
+      },
+      "powerNote": {
+        "zh": "供电与逻辑电平以实物和手册为准，此处不填写未核验数值。",
+        "en": "Supply and logic level follow the physical module and its manual. Unverified numbers are omitted."
+      },
+      "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/rd03e",
+      "cardDocs": "https://github.com/zomco/mmwave-card/tree/main/docs/rd03e"
     }
   ],
   "boards": [

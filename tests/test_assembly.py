@@ -22,6 +22,7 @@ PROJECT_NAMES = {
     'ld2453': 'mmwave.ld2453',
     'ld2454': 'mmwave.ld2454',
     'ld2411s': 'mmwave.ld2411s',
+    'rd03e': 'mmwave-radar.rd03e',
 }
 
 
@@ -47,7 +48,9 @@ class AssemblyTests(unittest.TestCase):
         self.assertEqual(len(self.target_ids), len(set(self.target_ids)))
         self.assertEqual(storefront_ids, self.target_ids)
         self.assertTrue({'r60abd1', 'ld2450', 'ld2410c'}.issubset(self.target_ids))
-        if 'ld2411s' in self.target_ids:
+        if 'rd03e' in self.target_ids:
+            self.assertEqual(self.target_ids, ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s', 'rd03e'])
+        elif 'ld2411s' in self.target_ids:
             self.assertEqual(self.target_ids, ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s'])
         elif 'ld2453' in self.target_ids:
             self.assertEqual(self.target_ids, ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454'])
@@ -224,7 +227,7 @@ class AssemblyTests(unittest.TestCase):
             r.assemble('none', site_bad, local_releases=tampered)
 
     def test_nine_model_package_covers_ld2411s_and_rejects_missing_or_tampered_ld2411s(self):
-        """The ninth catalog target must be packaged and checksum-protected like the other eight."""
+        """LD2411S stays packaged. The current catalog adds RD-03E as the tenth target."""
         if 'ld2411s' not in self.target_ids:
             self.skipTest('LD2411S is not a catalog target in this dependency')
         version = 'v0.1.0-alpha.11'
@@ -239,9 +242,13 @@ class AssemblyTests(unittest.TestCase):
         packed = self.package(self.root / 'alpha11', version, 'f' * 40, '2026.9.1')
         meta = r.read(packed / 'release.json')
         self.assertEqual([fw['radarId'] for fw in meta['firmware']], self.target_ids)
-        self.assertEqual(len(self.target_ids), 9)
-        self.assertEqual(len(meta['files']), 27)
+        self.assertEqual(len(self.target_ids), 10 if 'rd03e' in self.target_ids else 9)
+        self.assertEqual(len(meta['files']), 3 * len(self.target_ids))
         self.assertIn('ld2411s', [fw['radarId'] for fw in meta['firmware']])
+        if 'rd03e' in self.target_ids:
+            self.assertIn('rd03e', [fw['radarId'] for fw in meta['firmware']])
+            for name in ('factory.bin', 'ota.bin', 'manifest.json'):
+                self.assertIn(f'rd03e-ESP32-C3/{name}', meta['files'])
         for name in ('factory.bin', 'ota.bin', 'manifest.json'):
             self.assertIn(f'ld2411s-ESP32-C3/{name}', meta['files'])
 
