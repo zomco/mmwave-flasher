@@ -342,8 +342,8 @@
         "en": "Range, angle and resolution were not rechecked against the manual in this round and stay Unknown. They are not product specifications. The firmware integrates 1D presence and radial distance at 115200 bps."
       },
       "limitations": {
-        "zh": "基本网页、标准 OTA、HA 实体绑定与卡片渲染已通过（有人带距离、距离未知、无人三种状态）。没有 BLE Improv；可用入口是已保存的 Wi-Fi、MWCP WIFI_PROVISION 和 ESPHome 备援热点。精度标定、长连接、断电、异常回滚、参数矩阵和完整配置写入面未验证。",
-        "en": "Basic web, standard OTA, Home Assistant entity binding and card rendering passed (presence with a distance, unknown distance, absence). BLE Improv is absent; stored Wi-Fi, MWCP WIFI_PROVISION and the ESPHome fallback AP remain. Accuracy calibration, soak, power loss, crash rollback, the parameter matrix and the full configuration write surface are not verified."
+        "zh": "基本网页、标准 OTA（Alpha.13 已通过 web-server OTA 实机更新验证；update 实体的稳定别名在 Beta 晋级前不存在）、HA 实体绑定与卡片渲染已通过（有人带距离、距离未知、无人三种状态）。没有 BLE Improv；可用入口是已保存的 Wi-Fi、MWCP WIFI_PROVISION 和 ESPHome 备援热点。精度标定、长连接、断电、异常回滚、参数矩阵和完整配置写入面未验证。",
+        "en": "Basic web, standard OTA (v0.1.0-alpha.13 verified on hardware via the web-server OTA transport; the update entity's stable alias does not exist until Beta promotion), Home Assistant entity binding and card rendering passed (presence with a distance, unknown distance, absence). BLE Improv is absent; stored Wi-Fi, MWCP WIFI_PROVISION and the ESPHome fallback AP remain. Accuracy calibration, soak, power loss, crash rollback, the parameter matrix and the full configuration write surface are not verified."
       },
       "powerNote": {
         "zh": "供电与逻辑电平以实物和手册为准，此处不填写未核验数值。",
