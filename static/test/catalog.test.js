@@ -6,23 +6,25 @@ const releaseFor = (radarId, channel = 'alpha') => ({ ...make(channel), firmware
 
 test('only Completed 1D/2D ESP32-C3 hardware is listed', () => {
   assert.ok(radars.length);
-  assert.deepEqual(radars.map((r) => r.id), ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s', 'rd03e']);
+  assert.deepEqual(radars.map((r) => r.id), ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s', 'rd03e', 'ld2412']);
   assert.ok(radars.every((r) => r.status === 'Completed' && ['1D', '2D'].includes(r.dimension)));
   assert.ok(boards.every((b) => b.uart.tx === 21 && b.uart.rx === 20));
   assert.deepEqual(previewRadars(false).map((r) => r.id), radars.map((r) => r.id));
   assert.equal(previewRadars('1').some((r) => r.status !== 'Completed'), false);
 });
 
-test('the public catalog lists ten models and the earlier nine are unchanged', () => {
-  const expected = ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s', 'rd03e'];
-  assert.equal(radars.length, 10);
+test('the public catalog lists eleven models and the earlier ten are unchanged', () => {
+  const expected = ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s', 'rd03e', 'ld2412'];
+  assert.equal(radars.length, 11);
   assert.deepEqual(radars.map((r) => r.id), expected);
   assert.equal(radars[8].id, 'ld2411s');
-  assert.equal(radars[radars.length - 1].id, 'rd03e');
+  assert.equal(radars[9].id, 'rd03e');
+  assert.equal(radars[radars.length - 1].id, 'ld2412');
   assert.equal(radars[radars.length - 1].status, 'Completed');
   assert.equal(radars[radars.length - 1].dimension, '1D');
   assert.equal(radars[radars.length - 1].chipFamily, 'ESP32-C3');
-  for (const id of expected.slice(0, 9)) {
+  assert.equal(radars[radars.length - 1].baudRate, 115200);
+  for (const id of expected.slice(0, 10)) {
     assert.ok(radars.some((r) => r.id === id && r.status === 'Completed'), `${id} must stay Completed`);
   }
 });
@@ -77,11 +79,11 @@ test('candidate preview deduplicates promoted models and keeps local candidates 
 test('a local candidate resolves only its own Testing model', () => {
   const shown = previewRadars(true);
   // Use a model that is genuinely still Testing, not a promoted one.
-  const sample = shown.find((r) => r.id === 'ld2412');
-  assert.ok(sample, 'ld2412 must still be a Testing candidate');
+  const sample = shown.find((r) => r.id === 'ld2451');
+  assert.ok(sample, 'ld2451 must still be a Testing candidate');
   assert.equal(sample.status, 'Testing');
   const other = shown.find((r) => r.id === 'ld2450');
-  const local = releaseFor('ld2412', 'local');
+  const local = releaseFor('ld2451', 'local');
   const parsed = parseReleaseIndex({ schemaVersion: 1, releases: [local] });
   assert.equal(candidateReleases(parsed, sample, boards[0]).length, 1);
   assert.equal(candidateReleases(parsed, sample, boards[0])[0].firmware.manifest, local.firmware[0].manifest);
