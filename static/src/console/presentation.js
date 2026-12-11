@@ -3,7 +3,8 @@ export const presentation = {
   zh: {
     title: '设备控制台', intro: '连接 USB，查看雷达数据或调整设备配置。', advanced: '高级模式',
     empty: '连接设备后开始观测', emptyHint: '无需先选择雷达型号。',
-    physical: '串口层', protocol: '协议层', controller: '主控层', radarLayer: '雷达层', usb: 'USB 串口',
+    physical: '串口', protocol: '协议', controller: '主控', radarLayer: '雷达', usb: 'USB 串口',
+    radarFirmware: '雷达固件',
     stack: '设备状态栈', unknown: '未知', response: '响应正常',
     hardware: ['固件版本', '主控型号', '芯片温度', 'MAC 地址', 'IP 地址', 'Wi-Fi', '信号强度'],
     unreported: '未上报', network: '网络与配网', scan: '搜索 SSID', scanning: '搜索中…', scanEmpty: '未发现可用网络，请靠近路由器后重新搜索。', scanUnsupported: '此固件不支持搜索网络，请使用设备热点配网。', scanFailed: '搜索未完成，请重试。', scanSelect: '选择搜索到的网络', provisioning: '配网中…', band: '工作频段', channel: '信道', open: '开放网络', passwordRequired: '需要密码', scanAuthUnsupported: '暂不支持此安全类型', signalLevels: ['信号未知', '信号较弱', '信号一般', '信号强'],
@@ -29,7 +30,7 @@ export const presentation = {
     diagnostics: '设备诊断', diagnosticHint: '查看设备状态与通信统计，或导出摘要用于排障。',
     statusValues: { closed: '未连接', open: '已打开', online: '已就绪', offline: '未连接', handshake: '握手中', no_response: '无响应', failed: '失败', incompatible: '版本不兼容', session_expired: '会话已过期', idle: '待命', editing: '待保存', validating: '校验中', committing: '保存中', reading: '读取中', recovering: '查询中', unknown: '待确认', conflict: '配置冲突', persisted: '已保存', saved: '已保存', none: '等待数据' },
     metrics: {
-      uptime_ms: ['运行时间', '自本次启动起的毫秒数；重启后归零。'],
+      uptime_ms: ['运行时间', '自本次启动起的时:分:秒；重启后归零。'],
       radar_link: ['雷达链路', '固件报告的雷达通信状态，不代表检测精度。'],
       config_revision: ['配置版本', '识别配置变更及写入冲突，不是固件版本。'],
       config_storage: ['配置存储', '设备报告的持久化状态，不是某次保存的成功回执。'],
@@ -49,7 +50,8 @@ export const presentation = {
   en: {
     title: 'Device console', intro: 'Connect over USB to view radar data or configure your device.', advanced: 'Advanced mode',
     empty: 'Connect a device to start observing', emptyHint: 'No radar selection required.',
-    physical: 'Serial layer', protocol: 'Protocol layer', controller: 'Controller layer', radarLayer: 'Radar layer', usb: 'USB serial',
+    physical: 'Serial', protocol: 'Protocol', controller: 'Controller', radarLayer: 'Radar', usb: 'USB serial',
+    radarFirmware: 'Radar firmware',
     stack: 'Device stack', unknown: 'Unknown', response: 'Responding',
     hardware: ['Firmware', 'Controller model', 'Chip temperature', 'MAC address', 'IP address', 'Wi-Fi', 'Signal strength'],
     unreported: 'Not reported', network: 'Network & Wi-Fi setup', scan: 'Search SSIDs', scanning: 'Searching…', scanEmpty: 'No visible networks. Move closer to the router and search again.', scanUnsupported: 'This firmware cannot scan. Use the device hotspot to set up Wi-Fi.', scanFailed: 'Search incomplete. Please retry.', scanSelect: 'Choose a discovered network', provisioning: 'Connecting…', band: 'Frequency band', channel: 'Channel', open: 'Open network', passwordRequired: 'Password required', scanAuthUnsupported: 'Unsupported security type', signalLevels: ['Unknown signal', 'Weak signal', 'Fair signal', 'Strong signal'],
@@ -75,7 +77,7 @@ export const presentation = {
     diagnostics: 'Device diagnostics', diagnosticHint: 'Inspect device health and communication counters, or export a troubleshooting summary.',
     statusValues: { closed: 'Disconnected', open: 'Open', online: 'Ready', offline: 'Disconnected', handshake: 'Handshaking', no_response: 'No response', failed: 'Failed', incompatible: 'Incompatible version', session_expired: 'Session expired', idle: 'Idle', editing: 'Unsaved', validating: 'Validating', committing: 'Saving', reading: 'Reading', recovering: 'Checking', unknown: 'Unconfirmed', conflict: 'Configuration conflict', persisted: 'Saved', saved: 'Saved', none: 'Waiting for data' },
     metrics: {
-      uptime_ms: ['Uptime', 'Milliseconds since boot; resets on restart.'],
+      uptime_ms: ['Uptime', 'Hours:minutes:seconds since boot; resets on restart.'],
       radar_link: ['Radar link', 'Firmware-reported communication status, not detection accuracy.'],
       config_revision: ['Configuration revision', 'Tracks configuration changes and write conflicts, not firmware releases.'],
       config_storage: ['Configuration storage', 'Reported persistence status, not confirmation of an individual save.'],
@@ -109,9 +111,10 @@ export function stackStatus(snap, t, u, view = {}) {
   const version = identity.protocol;
   const protocol = Number.isInteger(version?.major) && Number.isInteger(version?.minor) ? `MWCP ${version.major}.${version.minor}` : identity.host_protocol || u.unreported;
   return [
-    { id: 'serial', label: u.physical, value: label(snap.layers.port), detail: u.usb, good: port },
+    { id: 'serial', label: u.physical, value: label(snap.layers.port), detail: snap.serialPortName || u.usb, good: port },
     { id: 'protocol', label: u.protocol, value: live ? label('online') : (port ? label(snap.layers.protocol) : u.waiting), detail: protocol, good: live },
     { id: 'controller', label: u.controller, value: controller ? u.response : u.waiting, detail: `${upper(identity.chip_model)} · ${identity.firmware_version || u.unreported}`, good: controller },
-    { id: 'radar', label: u.radarLayer, value: controller ? t.states[view.presence] || u.unknown : u.waiting, detail: upper(identity.configured_model), good: radar },
+    // radar_identity is an opaque identity string, not a firmware version.
+    { id: 'radar', label: u.radarLayer, value: controller ? t.states[view.presence] || u.unknown : u.waiting, detail: upper(identity.configured_model), extra: `${u.radarFirmware} · ${typeof identity.radar_firmware_version === 'string' && identity.radar_firmware_version.trim() ? identity.radar_firmware_version : u.unknown}`, good: radar },
   ];
 }

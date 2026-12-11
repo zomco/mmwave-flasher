@@ -4,9 +4,20 @@
  * One reader at a time. close() cancels the reader and releases its lock.
  */
 
+// Native Web Serial exposes VID/PID, not the OS port name. A trusted desktop
+// bridge may supply a name; never infer it from IDs or the selection order.
+export function serialPortName(port) {
+  try {
+    const info = port?.getInfo?.();
+    const name = info?.portName ?? port?.portName;
+    return typeof name === 'string' && name.trim() ? name.trim().slice(0, 128) : null;
+  } catch { return null; }
+}
+
 export class WebSerialTransport {
   constructor(port) {
     this.port = port;
+    this.portName = serialPortName(port);
     this.listener = null;
     this.reader = null;
     this.writer = null;

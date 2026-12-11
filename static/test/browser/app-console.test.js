@@ -68,7 +68,7 @@ test('production app connects, saves, and keeps one port owner', async () => {
     // Console connection has no dependency on an installer model or board selection.
     await clickExact(socket, '连接设备');
     await waitForText(socket, { timeoutMs: 8000, commandTimeoutMs: 1000, match: 'MWCP 1.0' });
-    assert.equal(await evaluate(socket, `document.querySelector('#console [role="tab"][aria-selected="true"]').textContent`), '实时数据');
+    assert.equal(await evaluate(socket, `document.querySelector('#console [role="tab"][aria-selected="true"]').textContent`), '实时');
     await clickExact(socket, '断开');
     await waitConsole(socket, '连接设备');
     await click(socket, 'R60ABD1');
@@ -123,7 +123,7 @@ test('production app connects, saves, and keeps one port owner', async () => {
     await clickExact(socket, '断开');
     await waitForText(socket, { timeoutMs: 3000, commandTimeoutMs: 1000, match: '正在释放端口' });
     await waitConsole(socket, '连接设备');
-    await clickExact(socket, '实时数据');
+    await clickExact(socket, '实时');
     await waitForText(socket, { timeoutMs: 5000, commandTimeoutMs: 1000, match: '历史样本' });
     const released = await text(socket);
     assert.match(released, /已过期/);

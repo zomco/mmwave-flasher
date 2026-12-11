@@ -59,25 +59,30 @@ test('browser page clicks config and shows stale data on the simulated console',
       scene: !!document.querySelector('[data-testid="radar-scene"]'),
       text: document.body.innerText,
     })`);
-    assert.deepEqual(empty.tabs, ['实时数据','配置','诊断']);
+    assert.deepEqual(empty.tabs, ['实时','配置','网络','诊断']);
     assert.equal(empty.scene, false);
     assert.doesNotMatch(empty.text, /无体征|configured_model|当前承诺的真机组合/);
-    assert.match(empty.text, /串口层/);
-    assert.match(empty.text, /协议层/);
-    assert.match(empty.text, /主控层/);
-    assert.match(empty.text, /雷达层/);
+    assert.match(empty.text, /串口/);
+    assert.match(empty.text, /协议/);
+    assert.match(empty.text, /主控/);
+    assert.match(empty.text, /雷达/);
+    assert.doesNotMatch(empty.text, /串口层|协议层|主控层|雷达层/);
     await click(socket, '配置');
     await click(socket, '连接设备');
     const connected = await waitForText(socket, { timeoutMs: 5000, commandTimeoutMs: 1000, match: '模拟模式' });
     assert.match(connected, /MWCP 1\.0/);
     assert.doesNotMatch(connected, /烧录成功/);
-    await waitForText(socket, {timeoutMs:5000, commandTimeoutMs:1000, match:'观测记录与导出'});
-    assert.equal(await evaluate(socket, `document.querySelector('[role="tab"][aria-selected="true"]').textContent`), '实时数据');
+    await waitForText(socket, {timeoutMs:5000, commandTimeoutMs:1000, match:'雷达平面视图'});
+    assert.doesNotMatch(await evaluate(socket, 'document.body.innerText'), /暂停画面|观测记录与导出|端口名未知/);
+    assert.equal(await evaluate(socket, `document.querySelector('[role="tab"][aria-selected="true"]').textContent`), '实时');
     assert.equal(await evaluate(socket, `!!document.querySelector('[data-testid="coverage-fan"]') && !!document.querySelector('[data-testid="radar-origin"]')`), true);
     await click(socket, '诊断');
-    assert.match(await evaluate(socket, 'document.body.innerText'), /自本次启动起的毫秒数/);
-    await click(socket, '实时数据');
-    assert.equal(await evaluate(socket, `document.querySelector('[role="tab"][aria-selected="true"]').textContent`), '实时数据');
+    assert.match(await evaluate(socket, 'document.body.innerText'), /自本次启动起的时:分:秒/);
+    assert.equal(await evaluate(socket, `!!document.querySelector('[data-testid="network-panel"]')`), false);
+    assert.equal(await evaluate(socket, `!!document.querySelector('[data-testid="diagnostics-device"]')`), true);
+    await screenshot(socket, 'diagnostics-desktop');
+    await click(socket, '实时');
+    assert.equal(await evaluate(socket, `document.querySelector('[role="tab"][aria-selected="true"]').textContent`), '实时');
     await click(socket, '配置');
     await waitForText(socket, { timeoutMs: 3000, commandTimeoutMs: 1000, match: '方向校准' });
     await screenshot(socket, 'installation-desktop');
@@ -148,7 +153,7 @@ test('browser page clicks config and shows stale data on the simulated console',
     assert.deepEqual(await evaluate(socket, `window.__mwcp.device.config['areas.definitions'][0]`), movedArea);
     await click(socket, '方向校准');
     await evaluate(socket, `window.__mwcp.device.emitTelemetry(window.__mwcp.observation('zero'))`);
-    await click(socket, '实时数据');
+    await click(socket, '实时');
     const freshLive = await waitForText(socket, { timeoutMs: 3000, commandTimeoutMs: 1000, match: '报告有人' });
     assert.match(freshLive, /报告有人/);
     assert.match(freshLive, /R60ABD1/);
@@ -167,9 +172,9 @@ test('browser page clicks config and shows stale data on the simulated console',
       window.__mwcp.session.touchClock();
       return window.__mwcp.session.layers.radar;
     })()`);
-    await click(socket, '实时数据');
-    const mixedLive = await waitForText(socket, { timeoutMs: 3000, commandTimeoutMs: 1000, match: '12, 34' });
-    assert.match(mixedLive, /方向校准后的坐标 · 有效/);
+    await click(socket, '实时');
+    const mixedLive = await waitForText(socket, { timeoutMs: 3000, commandTimeoutMs: 1000, match: 'X 12 · Y 34' });
+    assert.match(mixedLive, /房间坐标/);
     assert.match(mixedLive, /已过期/);
     assert.doesNotMatch(mixedLive, /报告有人/);
     await evaluate(socket, `(() => { window.__mwcp.clock.advance(9001); window.__mwcp.session.touchClock(); return window.__mwcp.session.observationView().presence; })()`);
@@ -196,13 +201,46 @@ test('browser page clicks config and shows stale data on the simulated console',
     assert.match(metricsText, /体动幅度0/);
     assert.doesNotMatch(metricsText, /breath_rate|heart_rate/);
     assert.match(await evaluate(socket, `document.querySelector('[data-testid="metrics-enhanced"]').textContent`), /区域占用/);
+    // Recording belongs to Diagnostics, but continues collecting while viewing Live.
     await click(socket, '诊断');
+    await evaluate(socket, `document.querySelector('[data-testid="observation-recording"]').open=true`);
+    await click(socket, '开始记录');
+    await click(socket, '实时');
+    assert.equal(await evaluate(socket, `!!document.querySelector('[data-testid="observation-recording"]')`), false);
+    await evaluate(socket, `window.__mwcp.device.emitTelemetry({...window.__mwcp.device.telemetry, source_seq: 120})`);
+    await click(socket, '诊断');
+    await waitForText(socket, {timeoutMs:3000, commandTimeoutMs:1000, match:'观测记录与导出 · 1'});
+    await evaluate(socket, `document.querySelector('[data-testid="observation-recording"]').open=true`);
+    await click(socket, '停止记录');
+    // A simulated LD2412 frame reproduces the real screenshot's unsupported fields.
+    await evaluate(socket, `(() => {
+      const s=window.__mwcp.session;
+      window.__r60Presentation={identity:s.identity,capabilities:s.capabilities,telemetry:s.telemetry};
+      s.identity={...s.identity,configured_model:'ld2412',dimension:'1D'};
+      s.capabilities=s.capabilities.map(c=>({...c,supported:['presence','distance.cm','motion.state'].includes(c.id)}));
+      const body={...s.telemetry,source_seq:121,targets:[{id:'0',range_cm:60,position_quality:'valid',position_ms:s.telemetry.sent_ms,boundary:'unknown',speed_cm_s:null}]};
+      body.metrics={...body.metrics,'distance.cm':{value:60,quality:'valid',sample_ms:body.sent_ms},'motion.moving_energy':{value:0,quality:'valid',sample_ms:body.sent_ms},'motion.still_energy':{value:100,quality:'valid',sample_ms:body.sent_ms}};
+      window.__mwcp.device.emitTelemetry(body);
+      s.emit();
+    })()`);
+    await click(socket, '实时');
+    await waitForText(socket,{timeoutMs:3000,commandTimeoutMs:1000,match:'运动目标能量'});
+    const ldMetrics=await evaluate(socket, `document.querySelector('[data-testid="live-metrics"]').textContent`);
+    assert.doesNotMatch(ldMetrics,/呼吸频率|心率|睡眠状态|体动幅度|不支持|区域占用/);
+    assert.match(ldMetrics,/目标距离60 cm/);
+    await screenshot(socket,'ld2412-live-desktop');
+    await socket.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    await screenshot(socket,'ld2412-live-mobile');
+    assert.equal(await evaluate(socket,'document.documentElement.scrollWidth <= 390'),true);
+    await socket.send('Emulation.setDeviceMetricsOverride',{width:1280,height:1100,deviceScaleFactor:1,mobile:false});
+    await evaluate(socket, `(() => { const s=window.__mwcp.session;Object.assign(s,window.__r60Presentation);s.emit(); })()`);
+    await click(socket, '网络');
     const wifiPanel = await waitForText(socket, { timeoutMs: 3000, commandTimeoutMs: 1000, match: '网络与配网' });
     assert.match(wifiPanel, /SSID/);
     assert.doesNotMatch(wifiPanel, /快速验证|读取网络|读取设备信息|工作频段|信道/);
     await socket.send('Emulation.setDeviceMetricsOverride', {width:1280,height:1100,deviceScaleFactor:1,mobile:false});
     await screenshot(socket, 'config-desktop');
-    await click(socket, '实时数据');
+    await click(socket, '实时');
     await screenshot(socket, 'live-desktop');
     await socket.send('Emulation.setDeviceMetricsOverride', {width:390,height:844,deviceScaleFactor:1,mobile:true});
     await screenshot(socket, 'live-mobile');
@@ -215,7 +253,7 @@ test('browser page clicks config and shows stale data on the simulated console',
     await screenshot(socket, 'areas-mobile-dark');
     await evaluate(socket, `document.documentElement.classList.remove('dark')`);
     await socket.send('Emulation.setDeviceMetricsOverride', {width:1280,height:1100,deviceScaleFactor:1,mobile:false});
-    await click(socket, '诊断');
+    await click(socket, '网络');
     await evaluate(socket, `(() => {
       const device=window.__mwcp.device;
       // Match the real ESPHome adapter: authenticated networks report unknown.
@@ -308,7 +346,7 @@ test('browser page clicks config and shows stale data on the simulated console',
     await evaluate(socket, 'window.__mwcp.device.reboot()');
     await click(socket, '连接设备');
     await waitForText(socket, { timeoutMs: 5000, commandTimeoutMs: 1000, match: 'MWCP 1.0' });
-    await click(socket, '诊断');
+    await click(socket, '网络');
     const cleared = await evaluate(socket, `(() => { const password = [...document.querySelectorAll('label')].find((el) => el.textContent.trim() === '密码'); return password ? password.querySelector('input').value : 'gone'; })()`);
     assert.equal(cleared, 'gone');
     await click(socket, '配置');

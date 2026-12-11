@@ -58,8 +58,8 @@ If MWCP firmware is already installed, start at step 6. Console connections do n
 4. If the manifest is unavailable, the version does not match, or the checksum fails, flashing stays off. Do not substitute an unknown file.
 5. Flashing happens in the browser installer. Close that window when it finishes, wait until the port is no longer reported busy, then connect manually. Closing the window does not release the port. If it still says busy, wait a few seconds and try again. The page does not take the port over, and closing the window does not mean the flash succeeded.
 6. In **USB debug**, choose **Connect device**. In the system dialog, pick the controller USB port. Cancelling is not a device fault; choose **Connect device** again.
-7. Connecting automatically opens **Live data**. The left sidebar shows the device stack, configured model and firmware version. The model comes from firmware configuration, not USB identifiers, and does not change the installer selection.
-8. Read a valid sample under **Live data** or **Diagnostics → Quick check**. Unknown, stale, and historical samples are not "nobody present". A coordinate of 0, or an empty target list, is not presence either. Only a presence sample from the device counts.
+7. Connecting automatically opens **Live**. The left sidebar shows the device stack, configured model and firmware version. The model comes from firmware configuration, not USB identifiers, and does not change the installer selection.
+8. Read a valid sample under **Live**. Unknown, stale, and historical samples are not "nobody present". A coordinate of 0, or an empty target list, is not presence either. Only a presence sample from the device counts.
 9. **Vitals (not a medical device)** show a number only when the device declares that capability and the sample is valid. An undeclared capability shows no number. These figures are not for medical decisions.
 10. Open **Configuration**. Change one field, choose **Validate on device**, read the change list, then choose **Save to device**. The complete success text is **Saved and read back**. Then choose **Disconnect**.
 
@@ -72,17 +72,32 @@ If MWCP firmware is already installed, start at step 6. Console connections do n
 
 Bottom to top: serial, protocol, controller, radar. An unavailable layer grays out itself and every layer above it. Healthy layers show the uppercase radar model, controller model and firmware version, and negotiated protocol version respectively. Identity is read automatically at connection; there is no separate device-information list or read button. Missing fields remain Not reported and are never inferred from USB identifiers. Save status remains separate on the Configuration tab.
 
+Radar firmware is distinct from controller firmware. It shows Unknown when the
+MWCP device does not report a module version. A serial port name is shown only
+if the connection environment provides it; standard browser Web Serial does not
+expose COM numbers, so the page simply shows USB serial without a missing-name notice.
+During connection, an SVG trace highlights the pending layer and an arrival effect
+marks each layer as it actually becomes ready. Animation never substitutes for
+readiness and respects reduced-motion preferences.
+
 ## Graphic controls and diagnostics
 
 - The plan view uses room coordinates with **X to the right and Y downward**. The ungridded part of the preview card groups radar measurements and firmware enhancements, with readable names, units and short explanations. Unknown, stale and unsupported values never become zero or absence. The fan illustrates orientation, not a measured detection range.
 - **Orientation**: drag the 3D position XY, height Z, yaw, pitch and roll handles, or expand Precise values. Handles snap to the step declared by firmware.
 - **Boundary filter / Area occupancy**: drag a shape to move it, circular vertices to reshape it, and the lower-right square to resize. Select an area from the dropdown. Numeric editing and adding/removing vertices remain available. Focused handles also accept arrow keys.
 - Dragging only updates the draft. It does not write to the device. Editing is disabled during saves, expired sessions and configuration conflicts.
-- **Diagnostics** shows MAC, IP, SSID and signal strength alongside health statistics, logs and export. Opening it refreshes network status automatically. The read-network button and quick-check module have been removed. Leaving Diagnostics clears unsubmitted network inputs; submitted jobs remain tracked by the session.
+- **Network** shows MAC, IP, SSID, signal strength and provisioning. Opening it refreshes network status automatically. Leaving Network clears unsubmitted inputs; submitted jobs remain tracked by the session.
+- **Diagnostics** groups runtime/configuration, radar communication, USB/protocol and delivery/buffering statistics, followed by logs and export. Uptime uses hours:minutes:seconds.
+- **Live** uses declared capabilities and reported fields to show native basic data (presence, distance, coordinates and activity), native advanced data (supported vitals, multiple targets and energy), and firmware enhancements (room coordinates, boundaries and areas). Empty sections and explicitly unsupported fields are hidden; supported unknown or stale readings retain their actual state. LD2412 has no heart, breathing or sleep placeholders. Its current energy fields are aggregate moving/still target energy, not per-gate energy. Brief explanations are available on hover. Pause picture has been removed; Live always displays current observations.
 - The preview labels illustrative **1, 2 and 3 metre** distances and includes a scale bar that follows the viewport. The fan remains an orientation illustration, not a measured detection limit.
 - **Search SSIDs** refreshes a selectable list with signal-strength and lock icons. Password and submit controls appear after selection; open networks have no password field. Searching again or changing networks clears the previous password. The disabled submit button shows **Connecting…** while provisioning. Completion refreshes network status; failures retain the device's error reason. Unknown outcomes query the original job rather than repeating the write. There is no manual SSID or security selector; use the device hotspot for hidden networks or unsupported scanning.
 
 Controller model and MAC require firmware with the corresponding optional read-only metadata extensions. Older firmware remains compatible and displays Not reported. Updating this website does not update device firmware. Authenticated networks whose scan result does not identify the encryption mode remain selectable for a password connection attempt. The device's job result determines success; the page does not claim to have identified the encryption mode.
+
+An unsupported scan response can mean the firmware was built without the pinned
+ESPHome 2026.9.1 scan-ownership patch. Rebuild in a patched environment and upload
+the firmware; a website update alone cannot enable it. See the component
+repository's `docs/RELEASES.md`. Busy and failed scans are separate outcomes.
 
 Presence follows the device: Unknown, Stale, Unsupported, Reported absent, or Reported present. Those words are not substitutes. Absent appears only when the device says so.
 
@@ -125,7 +140,7 @@ Do not connect debug while the installer window is open. After that window leave
 
 ## Recording and diagnostics
 
-On **Live data**, choose **Start recording** to collect new observations. **Stop recording** keeps the samples available for **Export JSONL** or **Export CSV**. Clearing or starting a new recording asks for confirmation; canceling preserves the existing records. Disconnecting stops recording and keeps the records available for export. Closing or refreshing the page loses anything not exported. Only the latest 600 samples stay; older ones are dropped without automatically stopping recording.
+In **Diagnostics → Observation recording and export**, choose **Start recording** to collect new observations. Switching back to Live or another tab does not stop recording. **Stop recording** keeps the samples available for **Export JSONL** or **Export CSV**. Clearing or starting a new recording asks for confirmation; canceling preserves the existing records. Disconnecting stops recording and keeps the records available for export. Closing or refreshing the page loses anything not exported. Only the latest 600 samples stay; older ones are dropped without automatically stopping recording.
 
 Export removes values whose field names look like a password, token, or secret. A target index is not a stable identity of one person.
 

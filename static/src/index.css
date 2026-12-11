@@ -70,7 +70,7 @@ button, summary { cursor: pointer; }
 .guide-item { border: 1px solid #94a3b833; border-radius: 12px; padding: 16px; }
 .guide-item summary { font-size: 14px; font-weight: 600; }
 .guide-item summary span { display: inline-grid; place-items: center; margin-right: 10px; height: 24px; width: 24px; border-radius: 50%; background: #0b825c15; color: #0b825c; font-size: 11px; }
-.feature-showcase {
+.feature-showcase, .device-stack-scene {
   --demo-ink: #197455;
   --demo-muted: #61796e;
   --demo-line: #bacfc3;
@@ -79,7 +79,7 @@ button, summary { cursor: pointer; }
   --demo-grid: #2b6b4510;
   --demo-furniture: #729780;
 }
-.dark .feature-showcase {
+.dark .feature-showcase, .dark .device-stack-scene {
   --demo-ink: #79d9ac;
   --demo-muted: #9bb5a6;
   --demo-line: #365548;
@@ -242,7 +242,21 @@ esp-web-install-button::part(button):hover {
 
 @keyframes sweep { to { transform: rotate(1turn); } }
 
+/* Same fine grid, translucent fills and moving traces as the feature scenes.
+   Only confirmed layers gain color; loading highlights never imply success. */
+.device-stack-scene [data-layer] { transition: color 220ms ease; }
+.stack-ready { animation: stack-settle 450ms ease-out both; animation-delay: var(--stack-delay); }
+.stack-arrival { animation: stack-arrival 750ms ease-out both; animation-delay: var(--stack-delay); }
+.stack-loading { animation: stack-trace 1.8s linear infinite; }
+.stack-flow { animation: stack-flow 1.2s ease-in-out infinite; }
+@keyframes stack-settle { from { transform: translateY(3px); } to { transform: translateY(0); } }
+@keyframes stack-arrival { from { opacity: .8; } to { opacity: 0; } }
+@keyframes stack-trace { to { stroke-dashoffset: -100; } }
+@keyframes stack-flow { 50% { opacity: .2; transform: translateY(-2px); } }
+
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  .stack-ready, .stack-arrival, .stack-loading, .stack-flow { animation: none !important; }
+  .stack-arrival { opacity: 0; }
 }

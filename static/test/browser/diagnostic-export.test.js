@@ -74,7 +74,7 @@ test('simulated console downloads a diagnostic without a serial port', async () 
     assert.equal(JSON.stringify(before).includes('do-not-export'), false);
     assert.equal(await evaluate(socket, 'window.__serialRequests'), 0);
 
-    await click(socket, '实时数据');
+    await click(socket, '实时');
     await click(socket, '连接设备');
     await waitForText(socket, { timeoutMs: 5000, commandTimeoutMs: 1000, match: '模拟模式' });
     await evaluate(socket, `window.__mwcp.session.wifi = { ssid: 'lab', password: 'do-not-export' }`);

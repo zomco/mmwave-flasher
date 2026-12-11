@@ -9,6 +9,8 @@ const definitions = {
   'body.movement': ['体动幅度', 'Body movement', '', '雷达上报的体动指数（0–100）', 'Radar-reported movement index (0–100)'],
   'sleep.state': ['睡眠状态', 'Sleep state', '', '雷达估计的睡眠状态，非医疗判断', 'Radar-estimated sleep state; not a medical assessment'],
   'areas.occupancy': ['区域占用', 'Area occupancy', '', '固件根据配置的区域判断是否有人', 'Presence within areas configured in firmware'],
+  'motion.moving_energy': ['运动目标能量', 'Moving target energy', '', '雷达上报的运动目标回波能量，不是距离', 'Radar-reported moving target return energy, not distance'],
+  'motion.still_energy': ['静止目标能量', 'Stationary target energy', '', '雷达上报的静止目标回波能量，不是距离', 'Radar-reported stationary target return energy, not distance'],
 };
 
 export function metricPresentation(field, language, states, model = '') {
@@ -35,7 +37,21 @@ export function metricPresentation(field, language, states, model = '') {
     }
     if (d?.[2] && typeof field.value === 'number') value += ' ' + (zh ? d[2] : d[2] === '次/分' ? (field.key === 'heart_rate' ? 'bpm' : 'breaths/min') : d[2]);
   }
-  return { key: field.key, label, help, value, group: field.key.startsWith('areas.') ? 'enhanced' : d ? 'native' : 'extension' };
+  const category = ['distance.cm', 'motion.state', 'diagnostics.local_z', 'speed.cm_s'].includes(field.key) ? 'basic' : 'advanced';
+  return { key: field.key, label, help, value, category, group: field.key.startsWith('areas.') ? 'enhanced' : d ? 'native' : 'extension' };
+}
+
+/** Capability denials and raw unsupported quality also apply to history. */
+export function visibleMetricFields(reading, capabilities = [], rawMetrics = {}) {
+  const fields = new Map((reading.vitalFields || []).map(field => [field.key, field]));
+  for (const cap of capabilities) {
+    if (cap.supported === true && definitions[cap.id] && !fields.has(cap.id)) {
+      fields.set(cap.id, { key: cap.id, state: 'unknown', value: null });
+    }
+  }
+  return [...fields.values()].filter(field =>
+    !capabilities.some(cap => cap.id === field.key && cap.supported === false)
+    && field.state !== 'unsupported' && rawMetrics?.[field.key]?.quality !== 'unsupported');
 }
 
 export function signalLevel(rssi) {

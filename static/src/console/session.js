@@ -269,6 +269,7 @@ export class ConsoleSession {
       connectedAt: this.connectedAt,
       generation: this.generation,
       simulation: this.mode !== 'hardware',
+      serialPortName: this.layers.port === 'open' && this.mode === 'hardware' ? this.transport?.portName || null : null,
     };
   }
 

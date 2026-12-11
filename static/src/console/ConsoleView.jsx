@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Check, Download, Plug, Unplug, Usb } from 'lucide-react';
 import { consoleCopy } from './copy.js';
 import { csvCell, redactExport, targetRows } from './observe.js';
@@ -9,6 +9,7 @@ import ConfigPanels from './ConfigPanels.jsx';
 import LiveMetrics from './LiveMetrics.jsx';
 import { signalLevel } from './live-metrics.js';
 import { wifiProvisionAuth } from './wifi-network.js';
+import { diagnosticGroups, diagnosticValue } from './diagnostics.js';
 
 function download(name, text, type) {
   const blob = new Blob([text], { type });
@@ -30,8 +31,6 @@ export default function ConsoleView({ language, session, snapshot, support, onCo
   const [tab, setTab] = useState('live');
   const [message, setMessage] = useState('');
   const [includeNetwork, setIncludeNetwork] = useState(false);
-  const [paused, setPaused] = useState(false);
-  const [frozen, setFrozen] = useState(null);
   /** Recording lifecycle: 'idle' → 'recording' → 'stopped'. */
   const [recordState, setRecordState] = useState('idle');
   const [recording, setRecording] = useState([]);
@@ -48,7 +47,7 @@ export default function ConsoleView({ language, session, snapshot, support, onCo
   const connectionKey = snap.layers.protocol === 'online' && snap.sessionLive
     ? String(snap.generation) + ':' + String(snap.sessionId) : null;
   useEffect(() => {
-    if (connectionKey) { setTab('live'); setPaused(false); setFrozen(null); }
+    if (connectionKey) setTab('live');
   }, [connectionKey]);
 
   // RDE-2: append only when recording is active AND the sample belongs to the
@@ -91,13 +90,11 @@ export default function ConsoleView({ language, session, snapshot, support, onCo
   const view = session && typeof session.observationView === 'function'
     ? session.observationView()
     : { presence: 'unknown', targets: 'unknown', vitals: 'none', vitalFields: [], live: false, historical: false };
-  const shown = paused && frozen ? frozen : snap.telemetry;
+  const shown = snap.telemetry;
   const boundary = savedConfig(snap)['geometry.boundary_cm'];
-  const display = paused && frozen
-    ? { presence: 'paused', targets: 'paused', historical: true, live: false, vitalFields: (view.vitalFields || []).map((field) => ({ ...field, state: 'paused', value: null })) }
-    : view;
+  const display = view;
   const rows = targetRows(shown, boundary).map((row) => (
-    !display.live || display.historical || display.targets === 'stale' || display.targets === 'paused'
+    !display.live || display.historical || display.targets === 'stale'
       ? { ...row, quality: 'stale' }
       : row
   ));
@@ -192,54 +189,49 @@ export default function ConsoleView({ language, session, snapshot, support, onCo
       {message && <p className="notice mt-4" role="status">{message}</p>}
       {snap.pending && <Banner>{t.leavePending}</Banner>}
       <div className="mt-5 grid items-start gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
-      <DeviceStack key={snap.generation} snap={snap} session={session} view={view} t={t} u={u}/>
+      <DeviceStack key={snap.generation} snap={snap} portPhase={portPhase} view={view} t={t} u={u}/>
       <div className="min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="step-nav flex-1" style={{gridTemplateColumns: 'repeat(3, 1fr)'}} role="tablist" aria-label={u.title}>
-          {['live','config','diag'].map((id) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'current' : ''} onClick={() => setTab(id)}>{t.tabs[id]}</button>)}
+        <div className="step-nav flex-1" style={{gridTemplateColumns: 'repeat(4, 1fr)'}} role="tablist" aria-label={u.title}>
+          {['live','config','network','diag'].map((id) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'current' : ''} onClick={() => setTab(id)}>{t.tabs[id]}</button>)}
         </div>
       </div>
       <div className="mt-6" role="tabpanel">
         {tab === 'live' && !snap.identity && <div className="soft-surface grid min-h-52 place-content-center gap-2 p-8 text-center"><Usb className="mx-auto mb-2 text-brand-600" size={32}/><h3 className="font-semibold">{u.empty}</h3><p className="muted text-sm">{u.emptyHint}</p></div>}
-        {tab === 'live' && snap.identity && <Live
-    t={t}
-    u={u}
-    snap={snap}
-    shown={shown}
-    rows={rows}
-    reading={display}
-    paused={paused}
-    onPause={() => { setFrozen(snap.telemetry); setPaused(true); }}
-    onResume={() => setPaused(false)}
-    recordState={recordState}
-    recording={recording}
-    confirmDiscard={confirmDiscard}
-    onRecord={() => {
-      if (recordState === 'recording') stopRecording();
-      else if (confirmDiscard) confirmNewRecording();
-      else if (recording.length) { setConfirmDiscard(true); setConfirmAction('newRecording'); }
-      else startRecording();
-    }}
-    onClear={clearRecords}
-    confirmAction={confirmAction}
-    onConfirmClear={confirmClear}
-    onConfirmDiscard={() => { setConfirmDiscard(false); }}
-    onClearNow={() => { setRecording([]); setConfirmDiscard(false); setRecordState('idle'); }}
-    onConfirmNew={() => confirmNewRecording()}
-  />}
+        {tab === 'live' && snap.identity && <Live t={t} u={u} snap={snap} rows={rows} reading={display}/>}
         {tab === 'config' && <Config t={t} u={u} session={session} snap={snap} />}
-        {tab === 'diag' && <><Wifi key={snap.generation} t={t} u={u} session={session} snap={snap}/><Diag t={t} u={u} session={session} snap={snap} includeNetwork={includeNetwork} setIncludeNetwork={setIncludeNetwork} /></>}
+        {tab === 'network' && <Wifi key={snap.generation} t={t} u={u} session={session} snap={snap}/>}
+        {tab === 'diag' && <>
+          <Recording
+            t={t}
+            u={u}
+            snap={snap}
+            recordState={recordState}
+            recording={recording}
+            confirmDiscard={confirmDiscard}
+            onRecord={() => {
+              if (recordState === 'recording') stopRecording();
+              else if (confirmDiscard) confirmNewRecording();
+              else if (recording.length) { setConfirmDiscard(true); setConfirmAction('newRecording'); }
+              else startRecording();
+            }}
+            onClear={clearRecords}
+            confirmAction={confirmAction}
+            onConfirmClear={confirmClear}
+            onConfirmDiscard={() => { setConfirmDiscard(false); }}
+            onClearNow={() => { setRecording([]); setConfirmDiscard(false); setRecordState('idle'); }}
+            onConfirmNew={() => confirmNewRecording()}
+          />
+          <Diag t={t} u={u} session={session} snap={snap} includeNetwork={includeNetwork} setIncludeNetwork={setIncludeNetwork} />
+        </>}
       </div>
       </div></div>
     </div>
   </section>;
 }
 
-function Live({ t, u, snap, shown, rows, reading, paused, onPause, onResume, recordState, recording, confirmDiscard, confirmAction, onRecord, onClear, onConfirmDiscard, onClearNow, onConfirmNew, onConfirmClear }) {
-  const oneD = rows.some((row) => row.oneD) || (snap.identity && snap.identity.dimension === '1D');
-  return <div>
-    <div className="mb-4 flex justify-end"><button className="secondary-button" disabled={!shown} onClick={paused ? onResume : onPause}>{paused ? t.resume : t.pause}</button></div>
-    <details className="soft-surface mb-4 p-4"><summary className="cursor-pointer text-sm font-semibold">{u.records} · {recording.length}{recordState === 'recording' ? ' · '+t.recordingActive : ''}</summary>
+function Recording({ t, u, snap, recordState, recording, confirmDiscard, confirmAction, onRecord, onClear, onConfirmDiscard, onClearNow, onConfirmNew, onConfirmClear }) {
+  return <details className="soft-surface mb-4 p-4" data-testid="observation-recording"><summary className="cursor-pointer text-sm font-semibold">{u.records} · {recording.length}{recordState === 'recording' ? ' · '+t.recordingActive : ''}</summary>
     <div className="mt-4 flex flex-wrap gap-2">
       <button className="secondary-button" disabled={!snap.sessionLive && recordState !== 'recording'} onClick={onRecord}>{recordState === 'recording' ? t.stopRecord : (recording.length ? t.recordNew : t.record)}</button>
       <button className="secondary-button" disabled={!recording.length || recordState === 'recording'} onClick={onClear}>{t.clearRecord}</button>
@@ -253,12 +245,17 @@ function Live({ t, u, snap, shown, rows, reading, paused, onPause, onResume, rec
       <button className="secondary-button ml-2" onClick={onClearNow}>{t.recordClearNow}</button>
       <button className="secondary-button ml-2" onClick={onConfirmDiscard}>{t.recordDiscardCancel}</button>
     </div>}
-    </details>
-    {paused && <p className="notice mt-4" role="status">{t.pausedView}</p>}
-    {!paused && reading.historical && <p className="notice mt-4" role="status">{t.historical}</p>}
-    <div className="mt-4 grid gap-4">
-      <div>{oneD ? <div className="soft-surface mb-3 p-4"><RangeAxis rows={rows}/><p className="muted mt-3 text-xs">{u.rangeOnly}</p><LiveMetrics reading={reading} rows={rows} model={snap.identity?.configured_model} language={u === presentation.zh ? 'zh' : 'en'} t={t}/></div> : <RadarScene config={savedConfig(snap)} rows={rows} u={u}>
-        <LiveMetrics reading={reading} rows={rows} model={snap.identity?.configured_model} language={u === presentation.zh ? 'zh' : 'en'} t={t}/>
+    </details>;
+}
+
+function Live({ t, u, snap, rows, reading }) {
+  const oneD = rows.some((row) => row.oneD) || snap.identity?.dimension === '1D';
+  const metrics = <LiveMetrics reading={reading} rows={rows} model={snap.identity?.configured_model} capabilities={snap.capabilities} rawMetrics={snap.telemetry?.metrics} language={u === presentation.zh ? 'zh' : 'en'} t={t}/>;
+  return <div>
+    {reading.historical && <p className="notice mb-4" role="status">{t.historical}</p>}
+    <div className="grid gap-4">
+      <div>{oneD ? <div className="soft-surface p-4"><RangeAxis rows={rows}/><p className="muted mt-3 mb-4 text-xs">{u.rangeOnly}</p>{metrics}</div> : <RadarScene config={savedConfig(snap)} rows={rows} u={u}>
+        {metrics}
       </RadarScene>}</div>
     </div>
   </div>;
@@ -401,7 +398,7 @@ function Wifi({ t, u, session, snap }) {
   };
   if (!snap.sessionLive) {
     if (wifi && wifi.historical) return <p className="muted mt-6 text-sm">{t.wifiHistorical}</p>;
-    return null;
+    return <p className="muted text-sm">{u.empty}</p>;
   }
   if (unsupported) return <div className="mt-6 border-t border-slate-200 pt-5 dark:border-white/10"><h3 className="font-semibold">{t.wifiTitle}</h3><p className="muted mt-1 text-sm">{t.wifiUnsupported} {t.wifiFallback}</p></div>;
   const network = wifi?.current && !wifi.historical ? wifi : {};
@@ -458,15 +455,26 @@ function NetworkIcon({ level, secured }) {
 
 function Diag({ t, u, session, snap, includeNetwork, setIncludeNetwork }) {
   const status = snap.status || {};
-  const counters = status.counters || {};
+  const language = u === presentation.zh ? 'zh' : 'en';
+  const groups = diagnosticGroups(status, language);
   return <div>
     <p className="muted text-sm leading-7">{u.diagnosticHint}</p>
     {!snap.sessionLive && snap.status && <p className="notice mt-3">{t.historical}</p>}
-    <h3 className="mt-4 font-semibold">{t.health}</h3>
-    <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
-      {Object.entries(u.metrics).map(([key, [name, help]]) => <div key={key} className="soft-surface p-4"><dt className="font-semibold">{name} <code className="muted ml-2 text-xs">{key}</code></dt><dd className="mt-2 text-lg">{status[key] == null ? '—' : String(status[key])}</dd><dd className="muted mt-2 text-xs leading-5">{help}</dd></div>)}
-      {Object.entries(counters).map(([key, value]) => <div key={key} className="soft-surface p-4"><dt className="font-semibold">{u.counters[key]?.[0] || key} <code className="muted ml-2 text-xs">{key}</code></dt><dd className="mt-1 font-semibold">{String(value)}</dd><dd className="muted mt-2 text-xs leading-5">{u.counters[key]?.[1]} {u.counterHint}</dd></div>)}
-    </dl>
+    {groups.map(group => <section key={group.id} className="mt-5" data-testid={'diagnostics-' + group.id}>
+      <h3 className="font-semibold">{group.title}</h3>
+      <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+        {group.items.map(({ key, value, counter }) => {
+          const [name, help] = (counter ? u.counters : u.metrics)[key] || [key, u.unreported];
+          return <div key={key} className="soft-surface p-4">
+            <dt className="font-semibold">{name}</dt>
+            <dd className="mt-2 break-words text-lg tabular-nums">{diagnosticValue(key, value, language)}</dd>
+            <dd className="muted mt-2 text-xs leading-5">{help}</dd>
+            <dd className="muted mt-2 text-xs"><code>{key}</code></dd>
+          </div>;
+        })}
+      </dl>
+      {group.items.some(item => item.counter) && <p className="muted mt-2 text-xs">{u.counterHint}</p>}
+    </section>)}
     <h3 className="mt-6 font-semibold">{t.logs}</h3>
     {!snap.logs.length && <p className="muted mt-2 text-sm">{t.noLogs}</p>}
     <ul className="mt-2 space-y-2 text-sm">{snap.logs.slice(-12).map((entry, index) => <li key={index} className="soft-surface p-3">{entry.level} · {entry.source} · {entry.message}</li>)}</ul>
