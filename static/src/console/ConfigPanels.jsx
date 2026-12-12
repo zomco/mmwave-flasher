@@ -22,12 +22,24 @@ export function PolygonEditor({ u, value, onChange, max = 64 }) {
   </div>;
 }
 
-export default function ConfigPanels({ t, u, session, snap, locked }) {
-  const [panel, setPanel] = useState('pose');
+export default function ConfigPanels({ t, u, session, snap, locked, onLive }) {
+  const [selectedPanel, setPanel] = useState('pose');
   const [areaSlot, setAreaSlot] = useState(0);
   const draft = snap.draft || {};
   const edit = (key, value) => session.editDraft(key, value);
   const writable = (key) => session.supports(key) && session.feature(key)?.writable === true;
+  const panels = [
+    fields.some(([key]) => writable(key)) && 'pose',
+    (writable('geometry.boundary_cm') || writable('range.window_cm')) && 'boundary',
+    writable('areas.definitions') && 'areas',
+  ].filter(Boolean);
+  const panel = panels.includes(selectedPanel) ? selectedPanel : panels[0];
+  if (!panels.length) return <div className="soft-surface p-5" data-testid="config-unavailable">
+    <h3 className="font-semibold">{u.configUnavailableTitle}</h3>
+    <p className="muted mt-2 text-sm leading-6">{snap.identity?.dimension === '1D' ? u.configOneDHint : u.configFirmwareHint}</p>
+    <p className="muted mt-2 text-xs">{snap.identity?.configured_model?.toUpperCase()} · {snap.identity?.firmware_version || u.unknown}</p>
+    <button className="secondary-button mt-4" onClick={onLive}>{u.checkLive}</button>
+  </div>;
   const areas = Array.isArray(draft['areas.definitions']) ? draft['areas.definitions'] : [];
   const maxAreas = Math.min(3, session.feature('areas.definitions')?.max_items ?? 3);
   const updateArea = (slot, changes) => edit('areas.definitions', areas.map((a) => a.slot === slot ? {...a,...changes} : a));
@@ -36,11 +48,11 @@ export default function ConfigPanels({ t, u, session, snap, locked }) {
   const prefix = panel === 'areas' ? 'areas.definitions' : 'geometry.boundary_cm';
   const error = Object.entries(snap.fieldErrors).filter(([key]) => key.startsWith(prefix) || (panel === 'boundary' && key.startsWith('range.window_cm'))).map(([,message]) => message).join(' · ');
   return <>
-    <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label={t.tabs.config}>{['pose','boundary','areas'].map((key) => <button key={key} role="tab" aria-selected={panel === key} className={panel === key ? 'primary-button' : 'secondary-button'} onClick={() => setPanel(key)}>{u[key]}</button>)}</div>
+    <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label={t.tabs.config}>{panels.map((key) => <button key={key} role="tab" aria-selected={panel === key} className={panel === key ? 'primary-button' : 'secondary-button'} onClick={() => setPanel(key)}>{u[key]}</button>)}</div>
     <div className="grid items-start gap-5">
       {panel === 'pose' ? <InstallationScene key={snap.generation} config={draft} u={u} locked={locked} writable={writable} feature={key=>session.feature(key)} onEdit={edit}/> : <>
         {panel==='areas' && areas.length>0 && <label className="text-sm">{u.selectArea}<select className="field ml-2" value={selectedSlot} onChange={e=>setAreaSlot(Number(e.target.value))}>{areas.map(a=><option key={a.slot} value={a.slot}>{a.name||u.area+' '+(a.slot+1)}</option>)}</select></label>}
-        <RadarScene key={snap.generation+':'+panel+':'+selectedSlot} config={draft} u={u} preview={Object.keys(session.localChanges()).length>0} locked={locked || !writable(editKey)} editable={{kind:panel==='boundary'?'boundary':'area',slot:selectedSlot}} onPolygonChange={points=>panel==='boundary'?edit(editKey,points):updateArea(selectedSlot,{points_cm:points})}/>
+        {writable(editKey) && <RadarScene key={snap.generation+':'+panel+':'+selectedSlot} config={draft} u={u} preview={Object.keys(session.localChanges()).length>0} locked={locked} editable={{kind:panel==='boundary'?'boundary':'area',slot:selectedSlot}} onPolygonChange={points=>panel==='boundary'?edit(editKey,points):updateArea(selectedSlot,{points_cm:points})}/>}
       </>}
       <fieldset disabled={locked} className="min-w-0 space-y-4 disabled:opacity-60">
         <legend className="mb-2 font-semibold">{u[panel]}</legend><p className="muted text-sm">{u[panel+'Hint']}</p>

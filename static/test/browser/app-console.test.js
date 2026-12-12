@@ -178,15 +178,16 @@ test('production app connects, saves, and keeps one port owner', async () => {
     await click(socket,'R60ABD1');
     await click(socket, '继续');
     await click(socket, 'ESP32-C3 Super Mini');
-    const checked = await evaluate(socket, `(() => {
-      const box = document.querySelector('#diy input[type="checkbox"]');
-      box.click();
-      return box.checked;
-    })()`);
-    assert.equal(checked, true);
+    assert.equal(await evaluate(socket, `document.querySelectorAll('#diy input[type="checkbox"]').length`), 0);
+    assert.equal(await evaluate(socket, `document.querySelectorAll('#diy .step-nav button').length`), 3);
     await click(socket, '继续');
     await waitForText(socket, { timeoutMs: 3000, commandTimeoutMs: 1000, match: '烧录固件' });
     assert.doesNotMatch(await text(socket), /烧录成功/);
+    const opensBefore = await evaluate(socket, 'window.__mwcp.port.openCalls');
+    await screenshotDiy(socket, 'flash-console-handoff');
+    await evaluate(socket, `document.querySelector('[data-testid="open-console-after-flash"]').click()`);
+    assert.equal(await evaluate(socket, 'location.hash'), '#console');
+    assert.equal(await evaluate(socket, 'window.__mwcp.port.openCalls'), opensBefore, 'navigation must not open a device');
 
     await clickExact(socket, '连接设备');
     const connected = await waitForText(socket, { timeoutMs: 8000, commandTimeoutMs: 1000, match: 'MWCP 1.0' });

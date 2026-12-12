@@ -226,7 +226,8 @@ test('browser page clicks config and shows stale data on the simulated console',
     // A simulated LD2412 frame reproduces the real screenshot's unsupported fields.
     await evaluate(socket, `(() => {
       const s=window.__mwcp.session;
-      window.__r60Presentation={identity:s.identity,capabilities:s.capabilities,telemetry:s.telemetry};
+      window.__r60Presentation={identity:s.identity,capabilities:s.capabilities,telemetry:s.telemetry,save:s.save};
+      s.save={phase:'idle',message:''};
       s.identity={...s.identity,configured_model:'ld2412',dimension:'1D'};
       s.capabilities=s.capabilities.map(c=>({...c,supported:['presence','distance.cm','motion.state'].includes(c.id)}));
       const body={...s.telemetry,source_seq:121,targets:[{id:'0',range_cm:60,position_quality:'valid',position_ms:s.telemetry.sent_ms,boundary:'unknown',speed_cm_s:null}]};
@@ -244,11 +245,27 @@ test('browser page clicks config and shows stale data on the simulated console',
     await screenshot(socket,'ld2412-live-mobile');
     assert.equal(await evaluate(socket,'document.documentElement.scrollWidth <= 390'),true);
     await socket.send('Emulation.setDeviceMetricsOverride',{width:1280,height:1100,deviceScaleFactor:1,mobile:false});
+    await click(socket, '配置');
+    await waitForText(socket, {timeoutMs:3000,commandTimeoutMs:1000,match:'当前设备未开放可写配置'});
+    assert.equal(await evaluate(socket, `document.querySelectorAll('[data-testid="installation-scene"], [data-testid="radar-scene"], [role="tabpanel"] input').length`), 0);
+    assert.doesNotMatch(await evaluate(socket, `document.querySelector('[role="tabpanel"]').textContent`), /X 位置 0|安装高度 0|精确数值调整/);
+    await screenshot(socket, 'ld2412-config-unavailable');
+    await click(socket, '查看实时数据');
+    assert.equal(await evaluate(socket, `document.querySelector('#console [role="tab"][aria-selected="true"]').textContent`), '实时');
     await evaluate(socket, `(() => { const s=window.__mwcp.session;Object.assign(s,window.__r60Presentation);s.emit(); })()`);
     await click(socket, '网络');
     const wifiPanel = await waitForText(socket, { timeoutMs: 3000, commandTimeoutMs: 1000, match: '网络与配网' });
     assert.match(wifiPanel, /SSID/);
     assert.doesNotMatch(wifiPanel, /快速验证|读取网络|读取设备信息|工作频段|信道/);
+    const haLinks = await evaluate(socket, `[...document.querySelectorAll('[data-testid="ha-setup"] a')].map(a=>a.href)`);
+    assert.ok(haLinks.includes('https://my.home-assistant.io/redirect/config_flow_start/?domain=esphome'));
+    assert.ok(haLinks.includes('https://my.home-assistant.io/redirect/hacs_repository/?owner=zomco&repository=mmwave-card&category=plugin'));
+    await evaluate(socket, `(()=>{const s=window.__mwcp.session;window.__scanBefore=s.wifiScan;s.wifiScan={phase:'failed',reason:'UNSUPPORTED',items:[]};s.emit()})()`);
+    await waitForText(socket, {timeoutMs:3000,commandTimeoutMs:1000,match:'重复刷入同一版本不会启用'});
+    assert.equal(await evaluate(socket, `[...document.querySelectorAll('button')].find(b=>b.textContent==='搜索 SSID').disabled`), true);
+    assert.equal(await evaluate(socket, `!!document.querySelector('[data-testid="ha-setup"]')`), true);
+    await screenshot(socket, 'network-scan-unavailable');
+    await evaluate(socket, `(()=>{const s=window.__mwcp.session;s.wifiScan=window.__scanBefore;s.emit()})()`);
     await socket.send('Emulation.setDeviceMetricsOverride', {width:1280,height:1100,deviceScaleFactor:1,mobile:false});
     await screenshot(socket, 'config-desktop');
     await click(socket, '实时');

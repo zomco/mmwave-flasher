@@ -10,6 +10,7 @@ import LiveMetrics from './LiveMetrics.jsx';
 import { signalLevel } from './live-metrics.js';
 import { wifiProvisionAuth } from './wifi-network.js';
 import { diagnosticGroups, diagnosticValue } from './diagnostics.js';
+import HomeAssistantSetup from './HomeAssistantSetup.jsx';
 
 function download(name, text, type) {
   const blob = new Blob([text], { type });
@@ -25,10 +26,13 @@ function Banner({ children }) {
   return <p className="notice mt-4" role="status"><AlertTriangle size={16} aria-hidden="true" /> {children}</p>;
 }
 
-export default function ConsoleView({ language, session, snapshot, support, onConnect, onDisconnect, busy, portPhase = 'idle', holdDisconnect = false }) {
+export default function ConsoleView({ language, session, snapshot, support, onConnect, onDisconnect, busy, portPhase = 'idle', holdDisconnect = false, navigationRequest = null }) {
   const t = consoleCopy[language] || consoleCopy.en;
   const u = presentation[language] || presentation.en;
   const [tab, setTab] = useState('live');
+  useEffect(() => {
+    if (['live', 'config', 'network', 'diag'].includes(navigationRequest?.tab)) setTab(navigationRequest.tab);
+  }, [navigationRequest]);
   // Keep post-connection history/export available after disconnect, but do not
   // mount any feature panels before the first successful initialization.
   const [hasConnected, setHasConnected] = useState(() => Boolean(
@@ -194,7 +198,7 @@ export default function ConsoleView({ language, session, snapshot, support, onCo
           {snap.layers.protocol === 'session_expired' && <button className="primary-button" onClick={rehandshake}>{t.rehandshake}</button>}
           {holdDisconnect || snap.layers.port === 'open' || snap.layers.protocol === 'online' || snap.layers.protocol === 'handshake' || snap.layers.protocol === 'session_expired'
             ? <button className="secondary-button" onClick={onDisconnect} disabled={portPhase === 'closing'}><Unplug size={16} />{t.disconnect}</button>
-            : <button className="primary-button" onClick={connect} disabled={!support.ok || busy || connecting || portPhase === 'installer' || portPhase === 'connecting' || portPhase === 'closing'}><Plug size={16} />{t.connect}</button>}
+            : <button className="primary-button" data-testid="console-connect" onClick={connect} disabled={!support.ok || busy || connecting || portPhase === 'installer' || portPhase === 'connecting' || portPhase === 'closing'}><Plug size={16} />{t.connect}</button>}
         </div>
       </div>
       <p className="mt-2 text-sm"><a className="text-link" href={t.guideHref} target="_blank" rel="noreferrer">{t.guide}</a></p>
@@ -221,8 +225,8 @@ export default function ConsoleView({ language, session, snapshot, support, onCo
         {!hasConnected ? <ConnectionPrompt u={u} connecting={connecting || portPhase === 'connecting' || snap.layers.protocol === 'handshake'}/> : <>
         {tab === 'live' && !snap.identity && <div className="soft-surface grid min-h-52 place-content-center gap-2 p-8 text-center"><Usb className="mx-auto mb-2 text-brand-600" size={32}/><h3 className="font-semibold">{u.empty}</h3><p className="muted text-sm">{u.emptyHint}</p></div>}
         {tab === 'live' && snap.identity && <Live t={t} u={u} snap={snap} rows={rows} reading={display}/>}
-        {tab === 'config' && <Config t={t} u={u} session={session} snap={snap} />}
-        {tab === 'network' && <Wifi key={snap.generation} t={t} u={u} session={session} snap={snap}/>}
+        {tab === 'config' && <Config t={t} u={u} session={session} snap={snap} onLive={() => setTab('live')}/>}
+        {tab === 'network' && <><Wifi key={snap.generation} t={t} u={u} session={session} snap={snap}/><HomeAssistantSetup key={snap.generation} model={snap.identity?.configured_model} language={language}/></>}
         {tab === 'diag' && <>
           <Recording
             t={t}
@@ -308,7 +312,7 @@ function toCsv(recording) {
   return [header].concat(lines).join('\n');
 }
 
-function Config({ t, u, session, snap }) {
+function Config({ t, u, session, snap, onLive }) {
   const draft = snap.draft || {};
   const changes = session.localChanges();
   const keys = Object.keys(changes);
@@ -326,11 +330,11 @@ function Config({ t, u, session, snap }) {
     {snap.save.message === 'persisted_readback_failed' && <Banner>{t.readbackFailed}</Banner>}
     {(snap.save.message === 'read_disconnected' || snap.save.message === 'config_read_failed') && <Banner>{t.readFailed}</Banner>}
     {snap.save.message === 'readback_diverged' && <Banner>{t.readbackDiverged}</Banner>}
-    {snap.identity && <ConfigPanels t={t} u={u} session={session} snap={snap} locked={locked || conflicted}/>}
+    {snap.identity && <ConfigPanels t={t} u={u} session={session} snap={snap} locked={locked || conflicted} onLive={onLive}/>}
     <p className="muted mt-4 text-sm" role="status" data-save-phase={phase} data-save-message={snap.save.message || ''}>{u.statusValues[phase] || phase}{phase === 'failed' && snap.save.message ? ` · ${snap.save.message}` : ''}</p>
     {snap.fieldErrors._form && <p className="notice" role="alert">{snap.fieldErrors._form}</p>}
     {keys.length > 0 && <details className="soft-surface mt-4 p-3"><summary>{t.diff} · {keys.length}</summary><ul className="mt-2 space-y-1 text-sm break-all">{keys.map((key) => <li key={key}><code>{key}</code> → {JSON.stringify(changes[key])}</li>)}</ul></details>}
-    <div className="mt-5 flex flex-wrap gap-2">
+    {(snap.capabilities.some(item => item.kind === 'config' && item.supported !== false && item.writable === true) || keys.length > 0 || phase === 'unknown') && <div className="mt-5 flex flex-wrap gap-2">
       <button className="primary-button" onClick={() => run(() => session.commitDraft())} disabled={locked || conflicted || readbackBlocked || keys.length === 0}>{t.save}</button>
       <button className="secondary-button" onClick={() => run(() => session.discardDraft())} disabled={locked || conflicted || keys.length === 0}>{t.discard}</button>
       <button className="secondary-button" onClick={() => run(() => session.reloadFromDevice())} disabled={locked}>{t.reload}</button>
@@ -339,7 +343,7 @@ function Config({ t, u, session, snap }) {
         <button className="primary-button" onClick={() => session.recoverPending()}>{t.queryStatus}</button>
         <button className="secondary-button" onClick={() => session.abandonPending()}>{t.abandon}</button>
       </>}
-    </div>
+    </div>}
     {snap.save.phase === 'unknown' && <p className="muted mt-3 text-xs leading-6">{t.abandonHint}</p>}
   </div>;
 }
@@ -387,6 +391,7 @@ function Wifi({ t, u, session, snap }) {
   const task = snap.wifiTask;
   const scan = snap.wifiScan;
   const scanning = scan?.phase === 'scanning';
+  const scanUnsupported = snap.capabilities.some(item => item.id === 'wifi.scan' && item.supported === false) || (scan?.phase === 'failed' && scan.reason === 'UNSUPPORTED');
   const denied = snap.capabilities.some((item) => (item.id === 'wifi' || item.id === 'wifi.status' || item.id === 'wifi.provision') && item.supported === false);
   const unsupported = denied || (wifi && wifi.state === 'unsupported' && wifi.current);
   const locked = task && (task.phase === 'submitting' || task.phase === 'accepted' || task.phase === 'running' || task.phase === 'querying' || (task.phase === 'unknown' && (task.opId || task.jobId)));
@@ -444,10 +449,11 @@ function Wifi({ t, u, session, snap }) {
     {network.last_error && <p className="notice mt-3" role="status">{t.wifiFailed} · {u.wifiErrors[network.last_error] || network.last_error}</p>}
     {notice && <p className="notice mt-3" role="status">{notice}</p>}
     <div className="mt-3 flex flex-wrap gap-2">
-      <button className="secondary-button" disabled={scanning || locked} onClick={search}>{scanning ? u.scanning : u.scan}</button>
+      <button className="secondary-button" disabled={scanUnsupported || scanning || locked} onClick={search}>{scanning ? u.scanning : u.scan}</button>
       {task && (task.opId || task.jobId) && task.phase !== 'succeeded' && task.phase !== 'failed' && <button className="secondary-button" disabled={querying} onClick={query}>{t.wifiQuery}</button>}
     </div>
-    {scan?.phase === 'failed' && <p className="muted mt-2 text-sm" role="status">{scan.reason === 'UNSUPPORTED' ? u.scanUnsupported : u.scanFailed}</p>}
+    {scanUnsupported && <div className="notice mt-3" role="status"><p>{u.scanUnsupported}</p><p className="mt-2 text-xs leading-5">{u.scanFirmwareHint}</p><p className="mt-2 text-xs leading-5">{u.scanPortalHint}</p></div>}
+    {!scanUnsupported && scan?.phase === 'failed' && <p className="muted mt-2 text-sm" role="status">{u.scanFailed}</p>}
     {scan?.phase === 'ready' && (scan.items.length ? <fieldset className="mt-4" disabled={Boolean(locked || scanning)}>
       <legend className="mb-2 text-sm font-semibold">{u.scanSelect}</legend>
       <div className="grid max-h-64 gap-1 overflow-y-auto rounded-xl border border-slate-200 p-1 dark:border-white/10">

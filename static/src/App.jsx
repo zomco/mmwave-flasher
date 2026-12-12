@@ -18,12 +18,6 @@ const websiteRepo = 'https://github.com/zomco/mmwave-flasher';
 const asset = (path) => (typeof document === 'undefined' ? path : new URL(path, document.baseURI).href);
 const preference = (key, fallback, allowed) => { try { const value = localStorage.getItem(key); return allowed.includes(value) ? value : fallback; } catch { return fallback; } };
 const persist = (key, value) => { try { localStorage.setItem(key, value); } catch { /* Private mode may block storage. */ } };
-const yamlExamples = {
-  r60abd1: 'type: custom:mmwave-card\nradar_model: r60abd1\npresence_entity: binary_sensor.REPLACE_presence\nx_entity: sensor.REPLACE_raw_x\ny_entity: sensor.REPLACE_raw_y\nz_entity: sensor.REPLACE_raw_z\nroom_w: 400\nroom_d: 350',
-  ld2452: 'type: custom:mmwave-card\nradar_model: ld2452\npresence_entity: binary_sensor.REPLACE_presence\nframe_entity: sensor.REPLACE_target_frame\npolygon_entity: text.REPLACE_polygon_config\nroom_w: 400\nroom_d: 350',
-  ld2453: 'type: custom:mmwave-card\nradar_model: ld2453\npresence_entity: binary_sensor.REPLACE_presence\ntarget_1_x_entity: sensor.REPLACE_target_1_x\ntarget_1_y_entity: sensor.REPLACE_target_1_y\nroom_w: 400\nroom_d: 350',
-  ld2454: 'type: custom:mmwave-card\nradar_model: ld2454\npresence_entity: binary_sensor.REPLACE_presence\nframe_entity: sensor.REPLACE_target_frame\npolygon_entity: text.REPLACE_zone_polygon\nroom_w: 400\nroom_d: 350',
-};
 
 function BoardDiagram({ board, t, compact = false }) {
   const [failed, setFailed] = useState(false);
@@ -76,7 +70,7 @@ export function Wiring({ radar, board, t, language }) {
     {board.pinMap && <><div className="flex flex-wrap gap-2 text-xs">{board.pinMap.map((p) => <span key={p.id}><span className="pin-dot" style={{ background: p.color }} />{p.label}</span>)}</div><p className="notice mt-3">{language === 'zh' ? 'USB 朝上、元件面朝前。仅为仓库参考布局，非通用接线认证；请核对实物丝印。每排两个孔属于同一引脚。' : 'USB at top, component side facing you. Repository reference layout only, not universal wiring certification. Match physical labels; two holes per row are one pin.'}</p></>}
     <div className="mt-3 flex flex-wrap gap-2"><a className="secondary-button" href={asset(board.reference)} target="_blank" rel="noreferrer">{t.reference}</a><a className="secondary-button" href={asset(board.frontReference)} target="_blank" rel="noreferrer">{t.frontReference}</a></div></div><div><RadarWiring {...{radar, language}}/><p className="notice mt-3">{textFor(radar.powerNote, language)}</p><p className="muted mt-2 text-xs">UART: {radar.baudRate} bps · 8N1 · {unusedSupply} {language === 'zh' ? '不接本型号电源' : 'not used for this radar supply'}</p></div></div></div>;
 }
-export function Flash({ radar, board, wiringConfirmed, t, portHeld, blockedMessage, candidateMode }) {
+export function Flash({ radar, board, t, portHeld, blockedMessage, candidateMode }) {
   const [releases, setReleases] = useState([]);
   const [state, setState] = useState('loading');
   const [retry, setRetry] = useState(0);
@@ -102,7 +96,7 @@ export function Flash({ radar, board, wiringConfirmed, t, portHeld, blockedMessa
     return () => controller.abort();
   }, [release, key, serial, retry]);
   const confirmed = release?.channel === 'beta' || ((release?.channel === 'alpha' || release?.channel === 'local') && alpha);
-  const ready = release && wiringConfirmed && serial && verified.key === key && verified.url && confirmed;
+  const ready = release && serial && verified.key === key && verified.url && confirmed;
   return <><p className="muted leading-7">{t.firmwareHint}</p>{!serial && <p className="notice mt-4" role="alert">{t.browser}</p>}
     {state === 'loading' && <p className="notice mt-4" role="status">{t.loading}</p>}{state === 'error' && <p className="notice mt-4" role="alert">{t.loadError} <button className="text-link" onClick={() => setRetry((n) => n + 1)}>{t.retry}</button></p>}
     {state === 'ready' && !compatible.length && <p className="notice mt-4" role="status">{t.noReleases}</p>}
@@ -111,14 +105,8 @@ export function Flash({ radar, board, wiringConfirmed, t, portHeld, blockedMessa
     {release && <div className="soft-surface mt-4 p-4"><div className="flex flex-wrap gap-3 text-xs"><span>{radar.name} · {board.name}</span><span>{release.publishedAt.slice(0, 10)}</span><span>{t.commit}: {release.sourceCommit.slice(0, 8)}</span><span>{t.binary}: {release.binaryVersion || release.version}</span></div>{release.channel === 'local' ? <p className="muted mt-3 text-sm">{t.localNotice}</p> : <a className="text-link mt-3 inline-block" href={`${firmwareRepo}/releases/tag/${encodeURIComponent(release.version)}`} target="_blank" rel="noreferrer">{t.notes} ↗</a>}</div>}
     {(release?.channel === 'alpha' || release?.channel === 'local') && <label className="check-row mt-4"><input type="checkbox" checked={alpha} onChange={(e) => setAlpha(e.target.checked)} />{release.channel === 'local' ? t.localConfirm : t.alphaConfirm}</label>}
     <p className="notice mt-4">{t.erase}</p><div className="mt-5" aria-live="polite">{release && serial && (!verified.key ? <p>{t.verify}</p> : verified.error && <p role="alert">{t.verifyError} <button className="text-link" onClick={() => setRetry((n) => n + 1)}>{t.retry}</button></p>)}</div>
-    <div className="mt-5">{portHeld ? <><button className="primary-button w-full" disabled><Usb size={18} />{t.flash}</button><p className="notice mt-3" role="status">{blockedMessage}</p></> : ready ? <esp-web-install-button key={key} manifest={verified.url}><button slot="activate" className="primary-button w-full"><Zap size={18} />{t.flash}</button><span slot="unsupported">{t.browser}</span><span slot="not-allowed">{t.browser}</span></esp-web-install-button> : <><button className="primary-button w-full" disabled><Usb size={18} />{t.flash}</button>{!wiringConfirmed && <p className="muted mt-2 text-sm">{t.prepare}</p>}</>}</div><p className="muted mt-3 text-sm leading-6">{t.flashHint}</p>
+    <div className="mt-5">{portHeld ? <><button className="primary-button w-full" disabled><Usb size={18} />{t.flash}</button><p className="notice mt-3" role="status">{blockedMessage}</p></> : ready ? <esp-web-install-button key={key} manifest={verified.url}><button slot="activate" className="primary-button w-full"><Zap size={18} />{t.flash}</button><span slot="unsupported">{t.browser}</span><span slot="not-allowed">{t.browser}</span></esp-web-install-button> : <button className="primary-button w-full" disabled><Usb size={18} />{t.flash}</button>}</div><p className="muted mt-3 text-sm leading-6">{t.flashHint}</p>
     <details className="mt-6"><summary>{t.troubleshoot}</summary><dl className="mt-4 space-y-4">{t.trouble.map(([title, body]) => <div key={title}><dt className="font-semibold">{title}</dt><dd className="muted mt-1 text-sm leading-6">{body}</dd></div>)}</dl></details></>;
-}
-export function Guide({ radar, t }) {
-  const [copied, setCopied] = useState('');
-  const exampleYaml = yamlExamples[radar?.id];
-  const copyYaml = async () => { if (!exampleYaml) return; try { await navigator.clipboard.writeText(exampleYaml); setCopied(t.copied); } catch { setCopied(t.copyError); } };
-  return <><p className="muted leading-7">{t.guideHint}</p><div className="mt-5 space-y-3">{t.guide.map(([title, body], index) => <details className="guide-item" key={index} open={index === 0 ? true : undefined}><summary><span>{index + 1}</span>{title}</summary><p className="muted mt-3 text-sm leading-7">{radar?.dimension === '1D' && [4, 5].includes(index) ? t.oneDGuide : body}</p>{index === 2 && <a className="secondary-button mt-4" href="https://my.home-assistant.io/redirect/hacs_repository/?owner=zomco&repository=mmwave-card&category=plugin" target="_blank" rel="noreferrer">{t.installCard} ↗</a>}</details>)}</div><a className="text-link mt-5 inline-block" href={radar?.cardDocs || 'https://github.com/zomco/mmwave-card'} target="_blank" rel="noreferrer">{t.cardDocs} ↗</a>{exampleYaml && <details className="guide-item mt-4"><summary>{t.example}</summary><pre className="code-block mt-3"><code>{exampleYaml}</code></pre><button className="secondary-button mt-3" onClick={copyYaml}>{t.copy}</button><span role="status" className="ml-3 text-xs">{copied}</span></details>}</>;
 }
 export default function App() {
   const [language, setLanguage] = useState(() => preference('mmwave-language', navigator.language.startsWith('zh') ? 'zh' : 'en', ['zh', 'en']));
@@ -126,7 +114,7 @@ export default function App() {
   const [step, setStep] = useState(0);
   const [radarId, setRadar] = useState('');
   const [boardId, setBoard] = useState('');
-  const [wiringConfirmed, confirmWiring] = useState(false);
+  const [consoleRequest, setConsoleRequest] = useState(null);
   const heading = useRef(null);
   const t = copy[language];
   const candidateMode = new URLSearchParams(location.search).get('candidate') === '1';
@@ -184,17 +172,25 @@ export default function App() {
     await consoleRef.current.coordinator.disconnect(consoleRef.current.session);
   };
   const go = (index) => { setStep(index); requestAnimationFrame(() => { heading.current?.focus(); document.getElementById('diy')?.scrollIntoView({ block: 'start' }); }); };
-  const selectRadar = (id) => { setRadar(id); confirmWiring(false); };
-  const selectBoard = (id) => { setBoard(id); confirmWiring(false); };
+  const openConsole = (tab = 'live') => {
+    setConsoleRequest({ tab });
+    location.hash = 'console';
+    requestAnimationFrame(() => {
+      document.getElementById('console')?.scrollIntoView({ block: 'start' });
+      document.querySelector('#console [data-testid="console-connect"], #console [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+    });
+  };
+  const selectRadar = (id) => setRadar(id);
+  const selectBoard = (id) => setBoard(id);
   return <><a className="skip-link" href="#diy">{t.skip}</a><header className="site-header"><div className="shell flex flex-wrap items-center justify-between gap-3 py-4"><a href="#diy" className="flex items-center gap-3 font-semibold"><Radar className="text-brand-600" />MMWave <span className="hidden text-xs font-normal sm:inline">DIY</span></a><div className="flex flex-wrap justify-end gap-2"><a className="secondary-button" href="#diy">DIY</a><a className="secondary-button" href="#console">{t.consoleNav}</a><a className="secondary-button hidden md:inline-flex" href="#features">{t.features.link}</a><button className="secondary-button" onClick={() => setLanguage(language === 'zh' ? 'en' : 'zh')}><Globe2 size={16} />{t.language}</button><button className="icon-button" aria-label={t.theme} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button><a href={websiteRepo} className="secondary-button hidden sm:inline-flex" target="_blank" rel="noreferrer">GitHub ↗</a></div></div></header>
     <main className="shell pb-16"><section className="py-10 sm:py-14"><span className="eyebrow">{t.badge}</span><h1 className="mt-5 text-3xl font-semibold tracking-tight sm:text-5xl">{t.title}</h1><p className="muted mt-4 max-w-2xl leading-7">{t.subtitle}</p></section>
       <section id="diy" className="scroll-mt-24"><nav className="step-nav" aria-label={t.selection}>{t.steps.map((title, index) => <button key={title} className={step === index ? 'current' : ''} aria-current={step === index ? 'step' : undefined} onClick={() => go(index)}><span>{index + 1}</span>{title}</button>)}</nav><div className="mt-5 grid items-start gap-5 lg:grid-cols-[1fr_260px]"><div className="surface min-w-0 p-5 sm:p-8"><h2 ref={heading} tabIndex={-1} className="section-title outline-none">{t.steps[step]}</h2><div className="mt-4">
         {step === 0 && <><p className="muted leading-7">{t.radarHint}</p><DevicePicker kind="radar" devices={listed} selected={radar} onSelect={selectRadar} {...{ language, t }} /></>}
-        {step === 1 && <><p className="muted leading-7">{t.boardHint}</p><DevicePicker kind="board" devices={boards} selected={board} onSelect={selectBoard} {...{ language, t }} />{radar && board ? <><Wiring {...{ radar, board, t, language }} /><label className="check-row mt-5"><input type="checkbox" checked={wiringConfirmed} onChange={(e) => confirmWiring(e.target.checked)} />{t.boardConfirm}</label></> : <p className="notice mt-5">{t.prepare}</p>}</>}
-        {step === 2 && <><Flash {...{ radar, board, wiringConfirmed, t, candidateMode }} portHeld={controls.flashDisabled} blockedMessage={controls.phase === 'close_failed' ? t.usbCloseFailed : controls.phase === 'installer' ? t.usbInstaller : t.usbBusy} /><p className="muted mt-4 text-sm leading-6"><a className="text-link" href="#console">{t.consoleAfterFlash}</a></p></>}{step === 3 && <Guide {...{ radar, t }} />}
-        </div><div className="mt-8 flex flex-wrap justify-between gap-3 border-t border-slate-200 pt-5 dark:border-white/10">{step > 0 ? <button className="secondary-button" onClick={() => go(step - 1)}><ChevronLeft size={16} />{t.back}</button> : <span />}{step < 3 && <button className="primary-button" disabled={step === 0 ? !radar : step === 1 ? !radar || !board || !wiringConfirmed : false} onClick={() => go(step + 1)}>{step === 2 ? t.flashDone : t.next}<ArrowRight size={16} /></button>}</div></div>
+        {step === 1 && <><p className="muted leading-7">{t.boardHint}</p><DevicePicker kind="board" devices={boards} selected={board} onSelect={selectBoard} {...{ language, t }} />{radar && board ? <Wiring {...{ radar, board, t, language }} /> : <p className="notice mt-5">{t.prepare}</p>}</>}
+        {step === 2 && <><Flash {...{ radar, board, t, candidateMode }} portHeld={controls.flashDisabled} blockedMessage={controls.phase === 'close_failed' ? t.usbCloseFailed : controls.phase === 'installer' ? t.usbInstaller : t.usbBusy} /><p className="muted mt-4 text-sm leading-6">{t.consoleAfterFlash}</p></>}
+        </div><div className="mt-8 flex flex-wrap justify-between gap-3 border-t border-slate-200 pt-5 dark:border-white/10">{step > 0 ? <button className="secondary-button" onClick={() => go(step - 1)}><ChevronLeft size={16} />{t.back}</button> : <span />}{step < 2 ? <button className="primary-button" disabled={step === 0 ? !radar : !radar || !board} onClick={() => go(step + 1)}>{t.next}<ArrowRight size={16} /></button> : <button className="primary-button" data-testid="open-console-after-flash" onClick={() => openConsole('live')}>{t.flashDone}<ArrowRight size={16}/></button>}</div></div>
         <aside className="grid min-w-0 gap-4" data-testid="diy-sidebar"><div className="soft-surface p-5"><h2 className="text-sm font-semibold">{t.selection}</h2><dl className="mt-4 space-y-4 text-sm"><div><dt className="muted text-xs">{t.steps[0]}</dt><dd className="mt-1">{radar?.name || '—'}</dd></div><div><dt className="muted text-xs">{t.steps[1]}</dt><dd className="mt-1">{board?.name || '—'}</dd></div></dl>{radar && <RadarWiring {...{radar, language}} compact/>}<a className="text-link mt-4 inline-block text-xs" href="#features">{t.features.link}</a></div>{radar && <RadarDetails {...{ radar, language, t }}/>}</aside></div></section>
-      <ConsoleView language={language} session={consoleRef.current.session} snapshot={consoleSnap} support={support} onConnect={connectConsole} onDisconnect={disconnectConsole} busy={controls.connectDisabled} portPhase={controls.phase} holdDisconnect={controls.showDisconnect} />
-      <FeatureShowcase t={t.features} onGuide={() => go(3)} />
+      <ConsoleView language={language} session={consoleRef.current.session} snapshot={consoleSnap} support={support} onConnect={connectConsole} onDisconnect={disconnectConsole} busy={controls.connectDisabled} portPhase={controls.phase} holdDisconnect={controls.showDisconnect} navigationRequest={consoleRequest}/>
+      <FeatureShowcase t={t.features} onGuide={() => openConsole('config')} />
     </main><footer className="shell border-t border-slate-200 py-6 text-xs text-slate-500 dark:border-white/10">{t.footer}</footer></>;
 }

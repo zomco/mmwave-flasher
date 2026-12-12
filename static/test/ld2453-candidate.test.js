@@ -67,13 +67,14 @@ test('LD2453 guide and wiring render the checked split entities without opening 
     return server.close();
   });
   const radar = radars.find((item) => item.id === 'ld2453');
-  const { Guide, Wiring, Flash } = await server.ssrLoadModule('/src/App.jsx');
-  const guide = renderToStaticMarkup(React.createElement(Guide, { radar, t: copy.zh }));
+  const { Wiring, Flash } = await server.ssrLoadModule('/src/App.jsx');
+  const { default: Guide } = await server.ssrLoadModule('/src/console/HomeAssistantSetup.jsx');
+  const guide = renderToStaticMarkup(React.createElement(Guide, { model: radar.id, language: 'zh' }));
   assert.match(guide, /radar_model: ld2453/);
   assert.match(guide, /presence_entity: binary_sensor.REPLACE_presence/);
   assert.match(guide, /target_1_x_entity: sensor.REPLACE_target_1_x/);
   assert.match(guide, /target_1_y_entity: sensor.REPLACE_target_1_y/);
-  assert.match(guide, /v1\.1\.5/);
+  assert.match(guide, /卡片配置说明/);
   assert.doesNotMatch(guide, /C40|不另发卡片版本|no separate card release/);
   const example = guide.slice(guide.lastIndexOf('<code>'), guide.lastIndexOf('</code>'));
   assert.match(example, /radar_model: ld2453/);
@@ -87,7 +88,7 @@ test('LD2453 guide and wiring render the checked split entities without opening 
   const source = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
   assert.equal(source.includes('navigator.serial ='), false);
   const flash = renderToStaticMarkup(React.createElement(Flash, {
-    radar, board: boards[0], wiringConfirmed: true, t: copy.zh, portHeld: false, blockedMessage: '', candidateMode: false,
+    radar, board: boards[0], t: copy.zh, portHeld: false, blockedMessage: '', candidateMode: false,
   }));
   assert.match(flash, /disabled/);
   assert.equal(flash.includes('esp-web-install-button'), false);

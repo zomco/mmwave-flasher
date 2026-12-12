@@ -35,7 +35,7 @@ button, summary { cursor: pointer; }
 .dark .site-header { background: #0d1915f0; border-color: #ffffff18; }
 .skip-link { position: fixed; top: -100px; left: 16px; z-index: 100; padding: 12px; background: white; color: #09533e; }
 .skip-link:focus { top: 12px; }
-.step-nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.step-nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .step-nav button { display: flex; align-items: center; gap: 10px; padding: 14px 12px; text-align: left; border-radius: 12px; color: #64748b; font-size: 14px; }
 .step-nav button span { display: grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; border-radius: 50%; border: 1px solid #94a3b84d; }
 .step-nav .current { background: #0b825c12; color: #09694c; font-weight: 600; }

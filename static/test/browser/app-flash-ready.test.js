@@ -81,8 +81,7 @@ test('a checked Beta manifest can flash only while the port is free', async () =
     await click(socket, 'R60ABD1');
     await click(socket, '继续');
     await click(socket, 'ESP32-C3 Super Mini');
-    const checked = await evaluate(socket, '(() => { const box = document.querySelector("#diy input[type=checkbox]"); box.click(); return box.checked; })()');
-    assert.equal(checked, true);
+    assert.equal(await evaluate(socket, 'document.querySelectorAll("#diy input[type=checkbox]").length'), 0);
     await click(socket, '继续');
     await waitForText(socket, { timeoutMs: 4000, commandTimeoutMs: 1000, match: '烧录固件' });
     const ready = await waitInstall(socket, (state) => state.custom && state.disabled === false && state.manifest.indexOf(manifestPath) >= 0, 8000);
@@ -156,7 +155,7 @@ test('a bad manifest checksum keeps flashing disabled', async () => {
     await click(socket, 'R60ABD1');
     await click(socket, '继续');
     await click(socket, 'ESP32-C3 Super Mini');
-    await evaluate(socket, '(() => { document.querySelector("#diy input[type=checkbox]").click(); })()');
+    assert.equal(await evaluate(socket, 'document.querySelectorAll("#diy input[type=checkbox]").length'), 0);
     await click(socket, '继续');
     await waitForText(socket, { timeoutMs: 8000, commandTimeoutMs: 1000, match: '固件清单不可用、版本不匹配或校验失败' });
     const blocked = await waitInstall(socket, (state) => !state.custom && state.disabled === true, 4000);

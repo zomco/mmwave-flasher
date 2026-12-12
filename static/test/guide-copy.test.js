@@ -53,7 +53,7 @@ test('setup guides stay truthful when wifi scan is unsupported and disclose 1D /
   }
 });
 
-test('Guide links LD2452 card docs and emits schema-aligned frame_entity YAML example', async (t) => {
+test('Network HA setup links LD2452 card docs and emits schema-aligned frame_entity YAML example', async (t) => {
   const server = await createServer({
     configFile: false,
     root: fileURLToPath(new URL('../', import.meta.url)),
@@ -62,10 +62,12 @@ test('Guide links LD2452 card docs and emits schema-aligned frame_entity YAML ex
     logLevel: 'error',
   });
   t.after(() => server.close());
-  const { Guide } = await server.ssrLoadModule('/src/App.jsx');
+  const { default: Guide } = await server.ssrLoadModule('/src/console/HomeAssistantSetup.jsx');
   const ld2452 = radars.find((item) => item.id === 'ld2452');
   assert.ok(ld2452);
-  const html = renderToStaticMarkup(React.createElement(Guide, { radar: ld2452, t: copy.zh }));
+  const html = renderToStaticMarkup(React.createElement(Guide, { model: ld2452.id, language: 'zh' }));
+  assert.ok(html.includes('https://my.home-assistant.io/redirect/config_flow_start/?domain=esphome'));
+  assert.equal(html.includes('/redirect/config_flow/?'), false);
   assert.ok(html.includes('https://github.com/zomco/mmwave-card/tree/main/docs/ld2452'));
   assert.ok(html.includes('radar_model: ld2452'));
   assert.ok(html.includes('presence_entity: binary_sensor.REPLACE_presence'));
@@ -73,7 +75,7 @@ test('Guide links LD2452 card docs and emits schema-aligned frame_entity YAML ex
   assert.ok(html.includes('polygon_entity: text.REPLACE_polygon_config'));
 });
 
-test('Guide links LD2454 card docs and emits schema-aligned frame_entity and zone_polygon YAML example', async (t) => {
+test('Network HA setup links LD2454 card docs and emits schema-aligned frame_entity and zone_polygon YAML example', async (t) => {
   const server = await createServer({
     configFile: false,
     root: fileURLToPath(new URL('../', import.meta.url)),
@@ -82,10 +84,10 @@ test('Guide links LD2454 card docs and emits schema-aligned frame_entity and zon
     logLevel: 'error',
   });
   t.after(() => server.close());
-  const { Guide } = await server.ssrLoadModule('/src/App.jsx');
+  const { default: Guide } = await server.ssrLoadModule('/src/console/HomeAssistantSetup.jsx');
   const ld2454 = radars.find((item) => item.id === 'ld2454');
   assert.ok(ld2454);
-  const html = renderToStaticMarkup(React.createElement(Guide, { radar: ld2454, t: copy.zh }));
+  const html = renderToStaticMarkup(React.createElement(Guide, { model: ld2454.id, language: 'zh' }));
   assert.ok(html.includes('https://github.com/zomco/mmwave-card/tree/main/docs/ld2454'));
   assert.ok(html.includes('radar_model: ld2454'));
   assert.ok(html.includes('presence_entity: binary_sensor.REPLACE_presence'));
