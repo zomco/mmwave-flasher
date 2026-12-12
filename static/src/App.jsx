@@ -132,6 +132,9 @@ export default function App() {
       channelFactory: typeof BroadcastChannel !== 'undefined' ? (name) => new BroadcastChannel(name) : null,
     });
     coordinator.onUnplug = () => { session.stop(); };
+    if (typeof window !== 'undefined' && window.__mmh3Observe === true) {
+      window.__mmh3Evidence = () => session.trace();
+    }
     consoleRef.current = { session, coordinator };
   }
   const [consoleSnap, setConsoleSnap] = useState(() => consoleRef.current.session.snapshot());

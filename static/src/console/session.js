@@ -1258,6 +1258,31 @@ export class ConsoleSession {
     });
   }
 
+  trace() {
+    const client = this.client;
+    const evidence = client && typeof client.evidence === 'function' ? client.evidence() : null;
+    const boot = client && typeof client.bootId === 'string' && client.bootId
+      ? client.bootId
+      : (typeof this.bootId === 'string' && this.bootId ? this.bootId : null);
+    if (!this._bootOrder) this._bootOrder = [];
+    let boot_ref = null;
+    let boot_changed = null;
+    if (boot) {
+      if (!this._bootOrder.includes(boot)) {
+        this._bootOrder.push(boot);
+        if (this._bootOrder.length > 4) this._bootOrder.shift();
+      }
+      boot_ref = this._bootOrder.indexOf(boot) + 1;
+      boot_changed = boot !== this._bootOrder[0];
+    }
+    return {
+      protocol: this.layers.protocol,
+      boot_ref,
+      boot_changed,
+      client: evidence,
+    };
+  }
+
   async stop() {
     const client = this.client;
     this.client = null;

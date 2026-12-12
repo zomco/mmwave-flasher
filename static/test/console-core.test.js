@@ -1523,3 +1523,46 @@ test('a rate-limited validate retry does not continue on the next device', async
   assert.deepEqual(saveSnapshot(session), saved);
   await session.stop();
 });
+
+test('page session stays online while pings succeed and expires when responses stop', async () => {
+  const box = await online();
+  const absence = (seq) => {
+    const now = box.clock.now();
+    return {
+      source_seq: seq,
+      sent_ms: now,
+      origin: 'simulation',
+      presence: { value: false, quality: 'valid', sample_ms: now },
+      targets_quality: 'valid',
+      targets_ms: now,
+      targets: [],
+    };
+  };
+  for (let step = 0; step < 4; step += 1) {
+    box.clock.advance(5000);
+    box.device.emitTelemetry(absence(step + 1));
+    box.session.touchClock();
+    assert.equal(box.session.client.sessionLive, true);
+    assert.equal(box.session.layers.protocol, 'online');
+    assert.equal(box.session.observationView().presence, 'absent');
+  }
+  const now = box.clock.now();
+  box.device.emitTelemetry({
+    source_seq: 9,
+    sent_ms: now,
+    origin: 'simulation',
+    presence: { value: null, quality: 'unknown', sample_ms: null },
+    targets_quality: 'unknown',
+    targets_ms: null,
+    targets: null,
+  });
+  box.session.touchClock();
+  assert.equal(box.session.layers.protocol, 'online');
+  assert.equal(box.session.observationView().presence, 'unknown');
+  box.device.faults.dropResponses = 100;
+  box.clock.advance(16000);
+  box.session.touchClock();
+  assert.equal(box.session.client.sessionLive, false);
+  assert.equal(box.session.layers.protocol, 'session_expired');
+  assert.notEqual(box.session.observationView().presence, 'absent');
+});

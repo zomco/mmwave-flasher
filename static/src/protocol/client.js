@@ -1,7 +1,7 @@
 import { encodeFrame, FrameParser } from './codec.js';
 import { createRealClock } from './clock.js';
 import { isSideEffect, validateEvent, validateResponse } from './contract.js';
-import { CODE, ERROR, KIND } from './limits.js';
+import { CODE, ERROR, ERROR_CODES, KIND } from './limits.js';
 import { encodeUtf8 } from './utf8.js';
 
 const MAX_EVENTS = 32;
@@ -28,6 +28,12 @@ export class ProtocolClient {
     this.eventsDropped = 0;
     this.ignored = 0;
     this.rejected = 0;
+    this.matched = 0;
+    this.eventsAccepted = 0;
+    this.lastEventAt = null;
+    this.lastSourceSeq = null;
+    this.decisions = [];
+    this.expiredAt = null;
     this.lastResponseAt = null;
     this.livenessTimer = null;
     this.sessionLive = false;
@@ -50,10 +56,12 @@ export class ProtocolClient {
     if (frame.kind === KIND.event) {
       if (!this.sessionLive || frame.sessionId !== this.sessionId) {
         this.ignored++;
+        this.remember('event_ignore', frame);
         return;
       }
       if (!validateEvent(frame.code, frame.json)) {
         this.rejected++;
+        this.remember('event_reject', frame);
         return;
       }
       frame.receivedAt = this.clock.now();
@@ -62,23 +70,32 @@ export class ProtocolClient {
         this.eventsDropped++;
       }
       this.events.push(frame);
+      this.eventsAccepted++;
+      this.lastEventAt = frame.receivedAt;
+      const seq = frame.json && frame.json.source_seq;
+      if (Number.isInteger(seq) && seq >= 0) this.lastSourceSeq = seq;
+      this.remember('event_accept', frame);
       this.onEvent(frame);
       return;
     }
     if (frame.kind !== KIND.response || !this.pending) {
       this.ignored++;
+      this.remember('ignore', frame);
       return;
     }
     if (frame.sessionId !== this.pending.expectSession && this.pending.expectSession !== 0) {
       this.ignored++;
+      this.remember('ignore', frame);
       return;
     }
     if (frame.requestId !== this.pending.requestId || frame.code !== this.pending.code) {
       this.ignored++;
+      this.remember('ignore', frame);
       return;
     }
     if (!validateResponse(frame.code, frame.json)) {
       this.rejected++;
+      this.remember('reject', frame);
       return;
     }
     if (frame.json.ok === true && this.pending.expectedOpId) {
@@ -86,19 +103,31 @@ export class ProtocolClient {
       const echoed = Object.prototype.hasOwnProperty.call(result, 'op_id');
       if ((this.pending.code === CODE.CONFIG_COMMIT || echoed) && result.op_id !== this.pending.expectedOpId) {
         this.ignored++;
+        this.remember('ignore', frame);
         return;
       }
     }
     if (this.pending.code === CODE.HELLO && frame.json.ok && frame.json.result?.nonce !== this.pending.nonce) {
       this.ignored++;
+      this.remember('ignore', frame);
       return;
     }
     if (now >= this.pending.deadline) {
+      this.remember('late', frame);
       const slot = this.pending;
       this.finishPending();
       slot.reject(new Error('timeout'));
       return;
     }
+    let verdict = 'matched_fail';
+    let errorCode = null;
+    if (!this.sessionLive && frame.code !== CODE.HELLO) verdict = 'matched_no_renew';
+    else if (frame.code === CODE.HELLO && frame.json.ok) verdict = 'renew';
+    else if (frame.code === CODE.SESSION_CLOSE && frame.json.ok) verdict = 'close';
+    else if (frame.json.ok && frame.kind === KIND.response) verdict = 'renew';
+    else if (frame.json && frame.json.error) errorCode = frame.json.error.code;
+    this.remember(verdict, frame, errorCode);
+    this.matched++;
     const pending = this.pending;
     this.finishPending(null, frame);
     if (!this.sessionLive && frame.code !== CODE.HELLO) {
@@ -111,6 +140,7 @@ export class ProtocolClient {
       this.bootId = frame.json.result.boot_id;
       this.nextId = 2;
       this.sessionLive = true;
+      this.expiredAt = null;
       this.noteResponse();
     } else if (frame.code === CODE.SESSION_CLOSE && frame.json.ok) {
       this.dropSession();
@@ -118,6 +148,40 @@ export class ProtocolClient {
       this.noteResponse();
     }
     pending.resolve(frame);
+  }
+
+  remember(verdict, frame, errorCode) {
+    const row = { t: this.clock.now(), verdict };
+    if (frame && Number.isInteger(frame.code)) row.code = frame.code;
+    if (frame && Number.isInteger(frame.requestId)) row.requestId = frame.requestId;
+    if (frame && Number.isInteger(frame.sessionId)) {
+      const expected = this.pending && Number.isInteger(this.pending.expectSession)
+        ? this.pending.expectSession
+        : this.sessionId;
+      row.session = expected === 0 || frame.sessionId === expected ? 'same' : 'other';
+    }
+    if (typeof errorCode === 'string' && ERROR_CODES.includes(errorCode)) row.error = errorCode;
+    this.decisions.push(row);
+    if (this.decisions.length > 32) this.decisions.shift();
+  }
+
+  evidence() {
+    const pending = this.pending;
+    return {
+      clock: this.clock.now(),
+      pending: pending ? { code: pending.code, requestId: pending.requestId, deadline: pending.deadline } : null,
+      lastResponseAt: this.lastResponseAt,
+      sessionDeadline: this.sessionDeadline,
+      sessionLive: this.sessionLive,
+      expiredAt: this.expiredAt,
+      ignored: this.ignored,
+      rejected: this.rejected,
+      matched: this.matched,
+      eventsAccepted: this.eventsAccepted,
+      lastEventAt: this.lastEventAt,
+      lastSourceSeq: this.lastSourceSeq,
+      decisions: this.decisions.slice(),
+    };
   }
 
   noteResponse() {
@@ -163,6 +227,8 @@ export class ProtocolClient {
   }
 
   expireLocal() {
+    if (this.expiredAt == null) this.expiredAt = this.clock.now();
+    this.remember('expire');
     const slot = this.pending;
     this.endSession();
     if (this.pending === slot) this.finishPending();

@@ -114,3 +114,64 @@ test('pagination conflict, rate limit, priority and semantic observations', asyn
   assert.notDeepEqual(observation('empty').targets, observation('unknown').targets);
   assert.deepEqual(observation('zero').targets[0].local_cm, [0, 0]);
 });
+
+test('matched ping renews and a late or mismatched success does not', async () => {
+  const { client, device, clock } = await open();
+  const ping = await client.ping();
+  assert.equal(ping.json.ok, true);
+  let evidence = client.evidence();
+  assert.equal(evidence.decisions.at(-1).verdict, 'renew');
+  assert.equal(evidence.sessionDeadline, evidence.lastResponseAt + 15000);
+  assert.equal(evidence.pending, null);
+  assert.equal(JSON.stringify(evidence).includes(device.bootId), false);
+
+  device.faults.dropResponses = 1;
+  const hung = client.request(CODE.PING, {});
+  await Promise.resolve();
+  assert.ok(client.pending);
+  const deadline = client.sessionDeadline;
+  const requestId = client.pending.requestId;
+  const okBody = encodeUtf8('{"ok":true,"result":{"uptime_ms":9}}');
+  client.ingest(encodeFrame({ kind: KIND.response, sessionId: client.sessionId, requestId: requestId + 50, code: CODE.PING, wireSeq: 4, payload: okBody }).wire);
+  client.ingest(encodeFrame({ kind: KIND.response, sessionId: client.sessionId + 7, requestId, code: CODE.PING, wireSeq: 5, payload: okBody }).wire);
+  evidence = client.evidence();
+  assert.equal(evidence.sessionDeadline, deadline);
+  assert.equal(evidence.decisions.at(-1).verdict, 'ignore');
+  assert.equal(evidence.decisions.at(-1).session, 'other');
+  assert.equal(evidence.pending.requestId, requestId);
+
+  const failBody = encodeUtf8(JSON.stringify({ ok: false, error: { code: 'RATE_LIMITED', message: 'do-not-store' } }));
+  client.ingest(encodeFrame({ kind: KIND.response, sessionId: client.sessionId, requestId, code: CODE.PING, wireSeq: 6, payload: failBody }).wire);
+  const failed = await hung;
+  assert.equal(failed.json.error.code, 'RATE_LIMITED');
+  evidence = client.evidence();
+  assert.equal(evidence.decisions.at(-1).verdict, 'matched_fail');
+  assert.equal(evidence.decisions.at(-1).error, 'RATE_LIMITED');
+  assert.equal(evidence.sessionDeadline, deadline);
+  assert.equal(JSON.stringify(evidence).includes('do-not-store'), false);
+
+  device.faults.dropResponses = 1;
+  const late = client.request(CODE.PING, {});
+  await Promise.resolve();
+  const lateId = client.pending.requestId;
+  clock.jump(5000);
+  client.ingest(encodeFrame({ kind: KIND.response, sessionId: client.sessionId, requestId: lateId, code: CODE.PING, wireSeq: 7, payload: encodeUtf8('{"ok":true,"result":{"uptime_ms":11}}') }).wire);
+  await assert.rejects(late, /timeout/);
+  evidence = client.evidence();
+  assert.equal(evidence.decisions.at(-1).verdict, 'late');
+  assert.equal(evidence.sessionDeadline, deadline);
+
+  const again = await client.ping();
+  assert.equal(again.json.ok, true);
+  evidence = client.evidence();
+  assert.equal(evidence.decisions.at(-1).verdict, 'renew');
+  assert.ok(evidence.sessionDeadline > deadline);
+
+  const ignored = client.ignored;
+  for (let n = 0; n < 40; n += 1) {
+    client.ingest(encodeFrame({ kind: KIND.response, sessionId: client.sessionId + 1, requestId: 1, code: CODE.PING, wireSeq: 8, payload: okBody }).wire);
+  }
+  evidence = client.evidence();
+  assert.equal(evidence.decisions.length, 32);
+  assert.equal(client.ignored, ignored + 40);
+});
