@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-labelledby="title description">
+  <title id="title">LD2452 · antenna side</title>
+  <desc id="description">Concept based on LD2452 manual PDF page 5: 42 by 23 mm PCB, four patches on the left and two on the right, upper central diamond RF package. Not a pinout.</desc>
+  <defs>
+    <linearGradient id="pcb" x2=".8" y2="1"><stop stop-color="#164e49"/><stop offset="1" stop-color="#082f35"/></linearGradient>
+    <linearGradient id="copper" x2="0" y2="1"><stop stop-color="#fde9a2"/><stop offset="1" stop-color="#d6b66a"/></linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#10b981" stroke-opacity=".09"/></pattern>
+  </defs>
+  <rect x="24" y="48" width="592" height="384" rx="24" fill="url(#grid)"/>
+  <ellipse cx="320" cy="383" rx="238" ry="14" fill="#059669" opacity=".08"/>
+  <rect x="89" y="105" width="462" height="253" rx="4" fill="#062b31" opacity=".3"/>
+  <rect x="89" y="97" width="462" height="253" rx="4" fill="url(#pcb)" stroke="#34d399" stroke-width="2"/>
+  <path d="M115 177H150V139H257L302 189L257 238V326H115Z M451 183H524V324H451V267H391L354 220L375 204L408 242H451Z" fill="url(#copper)"/>
+  <g fill="#b49649"><rect x="126" y="188" width="32" height="36"/><rect x="193" y="188" width="32" height="36"/><rect x="126" y="272" width="32" height="36"/><rect x="193" y="272" width="32" height="36"/><rect x="475" y="194" width="32" height="36"/><rect x="475" y="272" width="32" height="36"/></g>
+  <g fill="none" stroke="#b49649" stroke-width="3"><path d="M142 207H175V289H142M209 207H175M209 289H175M175 248H244L307 192M491 213V290"/></g>
+  <g transform="translate(333 173) rotate(45)"><rect x="-31" y="-31" width="62" height="62" fill="#e4d19a"/><rect x="-25" y="-25" width="50" height="50" rx="2" fill="#091d25" stroke="#79b6a2"/></g>
+  <g fill="#adc3ac"><circle cx="273" cy="117" r="7"/><circle cx="409" cy="117" r="7"/><circle cx="273" cy="330" r="7"/><circle cx="409" cy="330" r="7"/></g>
+  <g fill="#0b252a" stroke="#a6b7a0"><rect x="311" y="259" width="30" height="18"/><rect x="354" y="281" width="22" height="12"/><rect x="105" y="111" width="26" height="24"/></g>
+  <text x="332" y="315" text-anchor="middle" fill="#6ee7b7" font-family="ui-monospace,monospace" font-size="10" letter-spacing="1">HLK-LD2452</text>
+  <text x="320" y="412" text-anchor="middle" fill="#059669" font-family="ui-monospace,monospace" font-size="12">42 × 23 mm</text>
+</svg>

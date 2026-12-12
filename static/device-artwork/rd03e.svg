@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-labelledby="title description">
+  <title id="title">RD03E · antenna side</title>
+  <desc id="description">Concept based on RD03E datasheet V1.0.1 PDF pages 8–9: 28 by 24 mm board, broad gold antenna field, four patches per side, dark center spine and lower five-pin row. Not a pinout.</desc>
+  <defs>
+    <linearGradient id="pcb" x2=".8" y2="1"><stop stop-color="#164e49"/><stop offset="1" stop-color="#082f35"/></linearGradient>
+    <linearGradient id="copper" x2="0" y2="1"><stop stop-color="#fde9a2"/><stop offset="1" stop-color="#d6b66a"/></linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#10b981" stroke-opacity=".09"/></pattern>
+    <g id="patch"><rect width="37" height="31" fill="#b49649"/><path d="M2 0V-5H47V16H36M20 2V-7" fill="none" stroke="#b49649" stroke-width="2"/></g>
+  </defs>
+  <rect x="24" y="48" width="592" height="384" rx="24" fill="url(#grid)"/>
+  <ellipse cx="320" cy="392" rx="175" ry="12" fill="#059669" opacity=".08"/>
+  <rect x="152" y="89" width="336" height="288" rx="12" fill="#062b31" opacity=".3"/>
+  <rect x="152" y="81" width="336" height="288" rx="12" fill="url(#pcb)" stroke="#34d399" stroke-width="2"/>
+  <path d="M163 92H284V195L272 214V253L284 267V357H164Z M356 92H477V357H356V267L368 253V214L356 195Z" fill="url(#copper)"/>
+  <g><use href="#patch" x="195" y="122"/><use href="#patch" x="195" y="173"/><use href="#patch" x="195" y="224"/><use href="#patch" x="195" y="275"/></g>
+  <g transform="translate(640 0) scale(-1 1)"><use href="#patch" x="195" y="122"/><use href="#patch" x="195" y="173"/><use href="#patch" x="195" y="224"/><use href="#patch" x="195" y="275"/></g>
+  <path d="M242 138V290M398 138V290M242 229H398" fill="none" stroke="#b49649" stroke-width="3"/>
+  <rect x="290" y="200" width="60" height="60" fill="#d6cda6"/><rect x="297" y="207" width="46" height="46" rx="2" fill="#091d25"/>
+  <g fill="#e4d19a"><rect x="309" y="136" width="21" height="13"/><rect x="310" y="278" width="19" height="11"/></g>
+  <rect x="211" y="317" width="218" height="41" rx="3" fill="#0b252a"/>
+  <g fill="#091d25" stroke="#c7cba9" stroke-width="4"><circle cx="238" cy="340" r="7"/><circle cx="279" cy="340" r="7"/><circle cx="320" cy="340" r="7"/><circle cx="361" cy="340" r="7"/><circle cx="402" cy="340" r="7"/></g>
+  <text x="320" y="186" text-anchor="middle" fill="#6ee7b7" font-family="ui-monospace,monospace" font-size="10">RD03E</text>
+  <text x="320" y="419" text-anchor="middle" fill="#059669" font-family="ui-monospace,monospace" font-size="12">28 × 24 mm</text>
+</svg>

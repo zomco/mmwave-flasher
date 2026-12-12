@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-labelledby="title description">
+  <title id="title">LD2453 · antenna side</title>
+  <desc id="description">Concept based on LD2453 manual PDF page 5: 30 by 7 mm narrow board, left patch, two right patches, diamond chip left of center and four edge holes. Not a pinout.</desc>
+  <defs>
+    <linearGradient id="pcb" x2=".8" y2="1"><stop stop-color="#164e49"/><stop offset="1" stop-color="#082f35"/></linearGradient>
+    <linearGradient id="copper" x2="0" y2="1"><stop stop-color="#fde9a2"/><stop offset="1" stop-color="#d6b66a"/></linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#10b981" stroke-opacity=".09"/></pattern>
+  </defs>
+  <rect x="24" y="48" width="592" height="384" rx="24" fill="url(#grid)"/>
+  <ellipse cx="320" cy="316" rx="244" ry="12" fill="#059669" opacity=".08"/>
+  <rect x="80" y="176" width="480" height="112" rx="3" fill="#062b31" opacity=".3"/>
+  <rect x="80" y="168" width="480" height="112" rx="3" fill="url(#pcb)" stroke="#34d399" stroke-width="2"/>
+  <path d="M97 180H165V250H97Z M346 181H406V241H346Z M460 181H522V241H460Z" fill="url(#copper)"/>
+  <g fill="#b49649"><rect x="110" y="192" width="39" height="37"/><rect x="357" y="192" width="38" height="34"/><rect x="471" y="192" width="38" height="34"/></g>
+  <path d="M128 214V248H198L219 228M376 212V256H489V214M431 256H298L269 232" fill="none" stroke="#e4d19a" stroke-width="5"/>
+  <g transform="translate(244 219) rotate(45)"><rect x="-34" y="-34" width="68" height="68" fill="#e4d19a"/><rect x="-28" y="-28" width="56" height="56" rx="2" fill="#091d25" stroke="#79b6a2"/></g>
+  <g fill="#091d25" stroke="#e8cf86" stroke-width="3"><circle cx="546" cy="182" r="5"/><circle cx="546" cy="209" r="5"/><circle cx="546" cy="236" r="5"/><circle cx="546" cy="263" r="5"/></g>
+  <g fill="#d6cda6"><rect x="294" y="178" width="26" height="10"/><rect x="305" y="207" width="18" height="9"/></g>
+  <text x="137" y="271" text-anchor="middle" fill="#6ee7b7" font-family="ui-monospace,monospace" font-size="9">LD2453</text>
+  <text x="320" y="343" text-anchor="middle" fill="#059669" font-family="ui-monospace,monospace" font-size="12">30 × 7 mm</text>
+</svg>

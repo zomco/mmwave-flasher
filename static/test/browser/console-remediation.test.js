@@ -67,6 +67,17 @@ test('browser page clicks config and shows stale data on the simulated console',
     assert.match(empty.text, /主控/);
     assert.match(empty.text, /雷达/);
     assert.doesNotMatch(empty.text, /串口层|协议层|主控层|雷达层/);
+    for (const tab of ['实时', '配置', '网络', '诊断']) {
+      await click(socket, tab);
+      const panel = await evaluate(socket, `document.querySelector('[role="tabpanel"]').innerText`);
+      assert.match(panel, /先连接设备/);
+      assert.match(panel, /无需先选择雷达型号/);
+      assert.equal(await evaluate(socket, `document.querySelector('[role="tabpanel"]').querySelectorAll('button, input, details, [data-testid="live-metrics"]').length`), 0);
+    }
+    await screenshot(socket, 'before-connect-desktop');
+    await socket.send('Emulation.setDeviceMetricsOverride', {width:390,height:844,deviceScaleFactor:1,mobile:true});
+    await screenshot(socket, 'before-connect-mobile');
+    await socket.send('Emulation.setDeviceMetricsOverride', {width:1280,height:1100,deviceScaleFactor:1,mobile:false});
     await click(socket, '配置');
     await click(socket, '连接设备');
     const connected = await waitForText(socket, { timeoutMs: 5000, commandTimeoutMs: 1000, match: '模拟模式' });

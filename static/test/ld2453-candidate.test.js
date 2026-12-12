@@ -35,8 +35,8 @@ test('LD2453 is a 2D catalog entry and only its own manifest is selectable', () 
   assert.equal(radar.chipFamily, 'ESP32-C3');
   assert.equal(radar.baudRate, 256000);
   assert.equal(radar.power, '3V3');
-  assert.equal(radar.detectionSpecs.verticalAngle, null);
-  assert.equal(radar.detectionSpecs.rangeResolution, null);
+  assert.equal(radar.detectionSpecs.verticalAngle.en, '±30°');
+  assert.equal(radar.detectionSpecs.rangeResolution.en, '0.72 m');
   assert.match(radar.detectionSpecs.horizontalAngle.en, /±40°/);
   assert.doesNotMatch(`${radar.description.zh} ${radar.description.en} ${radar.limitations.zh} ${radar.limitations.en}`, /拟议|维护者批准|本轮|proposed isolated|maintainer approval/i);
   assert.equal(boards[0].uart.tx, 21);

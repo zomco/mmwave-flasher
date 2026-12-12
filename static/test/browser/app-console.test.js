@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtempSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdir, writeFile, cp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +21,7 @@ test('production app connects, saves, and keeps one port owner', async () => {
     env: { ...process.env, MWCP_APP_OUT: outDir },
     timeoutMs: 40000,
   });
+  await cp(join(root, 'device-artwork'), join(outDir, 'device-artwork'), {recursive:true});
   const server = await serve(outDir);
   const debugPort = await freePort();
   const profile = mkdtempSync(join(tmpdir(), 'mwcp-app-chrome-'));
@@ -66,12 +67,115 @@ test('production app connects, saves, and keeps one port owner', async () => {
       mobile: false,
     });
     // Console connection has no dependency on an installer model or board selection.
+    // While the native chooser is pending (and after cancellation), all tabs
+    // share the prompt and must not mount controls or trigger network reads.
+    await evaluate(socket, `window.__mwcp.serial.mode = 'cancel'; window.__mwcp.serial.beforeGrant = () => new Promise(resolve => { window.__releaseChooser = resolve; })`);
+    await clickExact(socket, '连接设备');
+    await waitForText(socket, { timeoutMs: 3000, commandTimeoutMs: 1000, match: '正在连接设备' });
+    for (const tab of ['实时', '配置', '网络', '诊断']) {
+      await clickExact(socket, tab);
+      assert.equal(await evaluate(socket, `!!document.querySelector('#console [data-testid="connection-prompt"]')`), true);
+      assert.equal(await evaluate(socket, `document.querySelector('#console [role="tabpanel"]').querySelectorAll('button, input, details').length`), 0);
+    }
+    await evaluate(socket, 'window.__releaseChooser()');
+    await waitForText(socket, { timeoutMs: 3000, commandTimeoutMs: 1000, match: '已取消选择端口' });
+    assert.equal(await evaluate(socket, `!!document.querySelector('#console [data-testid="connection-prompt"]')`), true);
+    assert.equal(await evaluate(socket, 'window.__mwcp.port.openCalls'), 0);
+    await evaluate(socket, `window.__mwcp.serial.mode = 'ok'; window.__mwcp.serial.beforeGrant = null`);
     await clickExact(socket, '连接设备');
     await waitForText(socket, { timeoutMs: 8000, commandTimeoutMs: 1000, match: 'MWCP 1.0' });
     assert.equal(await evaluate(socket, `document.querySelector('#console [role="tab"][aria-selected="true"]').textContent`), '实时');
     await clickExact(socket, '断开');
     await waitConsole(socket, '连接设备');
     await click(socket, 'R60ABD1');
+    const cards = await evaluate(socket, `(() => ({
+      tags: [...document.querySelector('.radar-card.is-selected').querySelectorAll('.device-badge')].map(el=>el.textContent),
+      filters: [...document.querySelector('#diy .picker-toolbar').querySelectorAll('button')].map(el=>el.textContent),
+      descriptions: document.querySelectorAll('.radar-card p').length,
+      specCount: document.querySelectorAll('[data-testid="radar-specifications"]').length,
+      inSidebar: !!document.querySelector('[data-testid="diy-sidebar"] > [data-testid="radar-specifications"]'),
+      heights: [...document.querySelectorAll('.radar-card')].map(el=>el.getBoundingClientRect().height),
+      shape: document.querySelector('.radar-spec-scene').dataset.shape,
+      period: getComputedStyle(document.querySelector('.radar-spec-scan')).animationDuration,
+    }))()`);
+    assert.deepEqual(cards.tags, ['2D','心率','呼吸频率','睡眠']);
+    assert.deepEqual(cards.filters,['全部','1D','2D']);
+    assert.equal(cards.descriptions,0);
+    assert.equal(cards.specCount,1);
+    assert.equal(cards.inSidebar,true);
+    assert.ok(Math.max(...cards.heights)-Math.min(...cards.heights)<2);
+    assert.equal(cards.shape,'cone');
+    assert.equal(cards.period,'2s');
+    const tallImage = await evaluate(socket, `new Promise(resolve => {
+      const card = document.querySelector('.radar-card');
+      const before = card.getBoundingClientRect().height;
+      const img = document.createElement('img');
+      img.onload = () => {
+        const after = card.getBoundingClientRect().height;
+        const contained = getComputedStyle(img).objectFit;
+        img.remove();
+        resolve({before, after, contained});
+      };
+      img.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="800"><rect width="40" height="800" fill="green"/></svg>');
+      card.querySelector('.radar-card-image').appendChild(img);
+    })`);
+    assert.equal(tallImage.before,tallImage.after);
+    assert.equal(tallImage.contained,'contain');
+    const artwork = await evaluate(socket, `Promise.all([...document.querySelectorAll('.radar-card img')].map(async img => {
+      await img.decode();
+      return {src: img.getAttribute('src'), width: img.naturalWidth, height: img.naturalHeight};
+    }))`);
+    assert.equal(artwork.length, 11);
+    assert.ok(artwork.every(img => img.src.endsWith('.svg') && img.width > 0 && Math.abs(img.width / img.height - 4 / 3) < 0.01));
+    await screenshotDiy(socket, 'radar-cards-desktop');
+    await evaluate(socket, `document.documentElement.classList.add('dark')`);
+    await screenshotDiy(socket, 'radar-cards-desktop-dark');
+    await evaluate(socket, `document.documentElement.classList.remove('dark')`);
+    await evaluate(socket, `new Promise(resolve => {
+      const img = document.querySelector('.radar-card img');
+      img.addEventListener('error', () => requestAnimationFrame(() => resolve(true)), {once:true});
+      img.src = 'data:image/svg+xml,invalid';
+    })`);
+    assert.equal(await evaluate(socket, `(() => {
+      const card = document.querySelector('.radar-card');
+      return !!card.querySelector('.radar-card-image svg') && !card.querySelector('.radar-card-image img');
+    })()`), true);
+    await screenshotDiy(socket, 'radar-artwork-fallback');
+    await clickExact(socket,'1D');
+    assert.equal(await evaluate(socket, `[...document.querySelectorAll('.radar-card')].every(el=>el.querySelector('.device-badge').textContent==='1D')`),true);
+    await click(socket,'LD2410B');
+    assert.equal(await evaluate(socket, `document.querySelector('.radar-spec-scene').dataset.shape`),'fan');
+    await screenshotDiy(socket, 'radar-fan-desktop');
+    await socket.send('Emulation.setDeviceMetricsOverride', {width:390,height:844,deviceScaleFactor:1,mobile:true});
+    assert.equal(await evaluate(socket, 'document.documentElement.scrollWidth <= window.innerWidth'),true);
+    await screenshotDiy(socket, 'radar-fan-mobile');
+    await click(socket,'LD2412');
+    assert.equal(await evaluate(socket, `document.querySelector('.radar-spec-scene').dataset.angle`),'150');
+    assert.match(await evaluate(socket, `document.querySelector('[data-testid="diy-sidebar"] [data-testid="optional-pins"]').textContent`),/3V3.*悬空/);
+    assert.equal(await evaluate(socket, `(() => {
+      const svg = document.querySelector('.radar-spec-scene');
+      return [...svg.querySelectorAll('path')].every(p => {
+        const b = p.getBBox(); return b.x >= 0 && b.y >= 0 && b.x+b.width <= 320 && b.y+b.height <= 250;
+      });
+    })()`),true);
+    await screenshotDiy(socket,'ld2412-fan-mobile');
+    await socket.send('Emulation.setDeviceMetricsOverride', {width:1280,height:900,deviceScaleFactor:1,mobile:false});
+    await clickExact(socket,'2D');
+    await click(socket,'LD2450');
+    assert.equal(await evaluate(socket, `document.querySelector('.radar-card.is-selected img').complete && document.querySelector('.radar-card.is-selected img').naturalWidth > 0`),true);
+    assert.match(await evaluate(socket, `document.querySelector('[data-testid="diy-sidebar"] [data-testid="optional-pins"]').textContent`), /PA9.*V2.05/);
+    await screenshotDiy(socket, 'ld2450-concept-light');
+    await evaluate(socket, `document.documentElement.classList.add('dark')`);
+    await screenshotDiy(socket, 'ld2450-concept-dark');
+    await evaluate(socket, `document.documentElement.classList.remove('dark')`);
+    await click(socket,'LD2452');
+    assert.equal(await evaluate(socket, `document.querySelector('.radar-spec-scene').dataset.periodMs`),'100');
+    await screenshotDiy(socket, 'radar-cone-desktop');
+    await socket.send('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    assert.equal(await evaluate(socket, `getComputedStyle(document.querySelector('.radar-spec-scan')).animationName`),'none');
+    await socket.send('Emulation.setEmulatedMedia', {features:[]});
+    await clickExact(socket,'全部');
+    await click(socket,'R60ABD1');
     await click(socket, '继续');
     await click(socket, 'ESP32-C3 Super Mini');
     const checked = await evaluate(socket, `(() => {
@@ -268,6 +372,17 @@ async function waitConsole(cdp, label, timeoutMs = 8000) {
     await new Promise((resolve) => setTimeout(resolve, 30));
   }
   throw new Error(`console button not ready ${label} ${last}`);
+}
+
+async function screenshotDiy(cdp, name) {
+  if (!process.env.MWCP_SCREENSHOT_DIR) return;
+  await mkdir(process.env.MWCP_SCREENSHOT_DIR, {recursive:true});
+  const clip = await evaluate(cdp, `(() => {
+    const r = document.querySelector('#diy').getBoundingClientRect();
+    return {x:r.x+scrollX,y:r.y+scrollY,width:r.width,height:r.height,scale:1};
+  })()`);
+  const result = await cdp.send('Page.captureScreenshot', {format:'png',captureBeyondViewport:true,clip});
+  await writeFile(join(process.env.MWCP_SCREENSHOT_DIR,name+'.png'),Buffer.from(result.data,'base64'));
 }
 
 async function click(cdp, label) {

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-labelledby="title description">
+  <title id="title">LD2410C · antenna side</title>
+  <desc id="description">Concept based on LD2410C manual PDF pages 7–8: 22 by 16 mm rounded PCB, top five-pin row, paired patch antennas and lower central chip. Not a pinout.</desc>
+  <defs>
+    <linearGradient id="pcb" x2=".8" y2="1"><stop stop-color="#164e49"/><stop offset="1" stop-color="#082f35"/></linearGradient>
+    <linearGradient id="copper" x2="0" y2="1"><stop stop-color="#fde9a2"/><stop offset="1" stop-color="#d6b66a"/></linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#10b981" stroke-opacity=".09"/></pattern>
+  </defs>
+  <rect x="24" y="48" width="592" height="384" rx="24" fill="url(#grid)"/>
+  <ellipse cx="320" cy="381" rx="190" ry="14" fill="#059669" opacity=".08"/>
+  <rect x="133" y="97" width="374" height="272" rx="22" fill="#062b31" opacity=".3"/>
+  <rect x="133" y="89" width="374" height="272" rx="22" fill="url(#pcb)" stroke="#34d399" stroke-width="2"/>
+  <g fill="#091d25" stroke="#e8cf86" stroke-width="4"><circle cx="229" cy="113" r="8"/><circle cx="274" cy="113" r="8"/><circle cx="319" cy="113" r="8"/><circle cx="364" cy="113" r="8"/><circle cx="409" cy="113" r="8"/></g>
+  <path d="M170 157H268V236H371V157H469V283H170Z" fill="url(#copper)"/>
+  <g fill="#b49649"><rect x="181" y="169" width="65" height="57"/><rect x="390" y="169" width="65" height="57"/></g>
+  <path d="M212 208V254H283M423 208V254H353" fill="none" stroke="#b49649" stroke-width="4"/>
+  <path d="M282 249H358V318H282Z" fill="#cfceab"/>
+  <rect x="290" y="256" width="60" height="55" rx="4" fill="#091d25" stroke="#79b6a2"/>
+  <g fill="#0b252a" stroke="#a6b7a0" stroke-width="2"><rect x="155" y="313" width="52" height="23" rx="4"/><rect x="245" y="326" width="26" height="19"/><rect x="374" y="321" width="25" height="20"/><rect x="408" y="321" width="25" height="20"/><rect x="473" y="251" width="22" height="13"/><rect x="473" y="274" width="22" height="13"/><rect x="473" y="297" width="22" height="13"/></g>
+  <rect x="163" y="318" width="34" height="13" fill="#e4d19a"/>
+  <text x="320" y="145" text-anchor="middle" fill="#6ee7b7" font-family="ui-monospace,monospace" font-size="11" letter-spacing="2">HLK-LD2410C</text>
+  <text x="320" y="405" text-anchor="middle" fill="#059669" font-family="ui-monospace,monospace" font-size="12">22 × 16 mm</text>
+</svg>

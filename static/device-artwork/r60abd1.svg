@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-labelledby="title description">
+  <title id="title">R60ABD1 · antenna side</title>
+  <desc id="description">Reference concept from docs/r60abd1/r60abd1-正面.jpg. Square PCB, four mounting holes, large left processor and small upper-right antenna package. Components simplified; not a pinout.</desc>
+  <defs>
+    <linearGradient id="pcb" x2=".8" y2="1"><stop stop-color="#164e49"/><stop offset="1" stop-color="#082f35"/></linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#10b981" stroke-opacity=".09"/></pattern>
+    <pattern id="pads" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M0 0H4V4H0Z" fill="#c4cdb3"/></pattern>
+  </defs>
+  <rect x="24" y="48" width="592" height="384" rx="24" fill="url(#grid)"/>
+  <ellipse cx="320" cy="390" rx="154" ry="12" fill="#059669" opacity=".08"/>
+  <rect x="166" y="91" width="308" height="276" rx="12" fill="#062b31" opacity=".3"/>
+  <rect x="166" y="83" width="308" height="276" rx="12" fill="url(#pcb)" stroke="#34d399" stroke-width="2"/>
+  <g fill="#eff8f4" stroke="#92a997" stroke-width="4"><circle cx="184" cy="101" r="12"/><circle cx="456" cy="101" r="12"/><circle cx="184" cy="341" r="12"/><circle cx="456" cy="341" r="12"/></g>
+  <path d="M209 124H430V329H209Z M202 124L188 143V310L207 329 M198 126L184 146V306L203 329" fill="none" stroke="#6ee7b7" stroke-opacity=".35"/>
+  <rect x="221" y="135" width="87" height="91" fill="url(#pads)"/><rect x="229" y="143" width="71" height="75" rx="3" fill="#091d25" stroke="#79b6a2"/>
+  <g fill="#6ee7b7" font-family="ui-monospace,monospace" text-anchor="middle"><text x="320" y="116" font-size="14" letter-spacing="2">R60ABD1</text><text x="264" y="175" font-size="9">MICRADAR</text></g>
+  <rect x="319" y="149" width="57" height="48" rx="2" fill="#303d28" stroke="#b4b58b"/>
+  <g fill="none" stroke="#58633b" stroke-width="3"><path d="M328 159H345L350 166H366M329 173H341L348 181H366M328 189H339"/></g>
+  <rect x="323" y="232" width="34" height="32" fill="#091d25" stroke="#79b6a2"/>
+  <rect x="223" y="286" width="45" height="40" rx="2" fill="#091d25" stroke="#79b6a2"/>
+  <g fill="url(#pads)"><path d="M215 238H310V262H215ZM378 143H422V276H378ZM274 282H420V321H274Z"/></g>
+  <g fill="#0b252a" stroke="#8fae9e"><rect x="387" y="164" width="18" height="9"/><rect x="396" y="205" width="14" height="22"/><rect x="365" y="285" width="18" height="22"/><rect x="398" y="295" width="25" height="15"/><rect x="277" y="291" width="16" height="12"/></g>
+  <g fill="none" stroke="#6ee7b7" stroke-opacity=".35"><path d="M302 214L321 234M319 256L301 281M348 265V284M271 308H287M374 198V223H357"/></g>
+  <g fill="#bfcbb6"><circle cx="303" cy="341" r="5"/><circle cx="321" cy="341" r="5"/><circle cx="339" cy="341" r="5"/></g>
+</svg>

@@ -3,6 +3,8 @@ export const presentation = {
   zh: {
     title: '设备控制台', intro: '连接 USB，查看雷达数据或调整设备配置。', advanced: '高级模式',
     empty: '连接设备后开始观测', emptyHint: '无需先选择雷达型号。',
+    connectFirst: '先连接设备', connectFirstHint: '点击“连接设备”，选择设备的 USB 串口。无需先选择雷达型号。',
+    connectingTitle: '正在连接设备', connectingHint: '请在浏览器中选择设备的 USB 串口，等待连接完成。',
     physical: '串口', protocol: '协议', controller: '主控', radarLayer: '雷达', usb: 'USB 串口',
     radarFirmware: '雷达固件',
     stack: '设备状态栈', unknown: '未知', response: '响应正常',
@@ -50,6 +52,8 @@ export const presentation = {
   en: {
     title: 'Device console', intro: 'Connect over USB to view radar data or configure your device.', advanced: 'Advanced mode',
     empty: 'Connect a device to start observing', emptyHint: 'No radar selection required.',
+    connectFirst: 'Connect your device first', connectFirstHint: 'Click “Connect device” above and choose its USB serial port. No radar selection required.',
+    connectingTitle: 'Connecting to your device', connectingHint: 'Choose the device’s USB serial port in the browser and wait for the connection to complete.',
     physical: 'Serial', protocol: 'Protocol', controller: 'Controller', radarLayer: 'Radar', usb: 'USB serial',
     radarFirmware: 'Radar firmware',
     stack: 'Device stack', unknown: 'Unknown', response: 'Responding',

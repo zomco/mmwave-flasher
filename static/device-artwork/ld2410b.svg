@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-labelledby="title description">
+  <title id="title">LD2410B · antenna side</title>
+  <desc id="description">Concept based on LD2410B manual PDF page 7: 35 by 7 mm narrow board, two end patches, central chip and five right-edge holes. Not a pinout.</desc>
+  <defs>
+    <linearGradient id="pcb" x2=".8" y2="1"><stop stop-color="#164e49"/><stop offset="1" stop-color="#082f35"/></linearGradient>
+    <linearGradient id="copper" x2="0" y2="1"><stop stop-color="#fde9a2"/><stop offset="1" stop-color="#d6b66a"/></linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#10b981" stroke-opacity=".09"/></pattern>
+  </defs>
+  <rect x="24" y="48" width="592" height="384" rx="24" fill="url(#grid)"/>
+  <ellipse cx="320" cy="310" rx="244" ry="12" fill="#059669" opacity=".08"/>
+  <rect x="70" y="182" width="500" height="100" rx="3" fill="#062b31" opacity=".3"/>
+  <rect x="70" y="174" width="500" height="100" rx="3" fill="url(#pcb)" stroke="#34d399" stroke-width="2"/>
+  <g fill="url(#copper)"><rect x="101" y="199" width="45" height="44"/><rect x="475" y="199" width="45" height="44"/></g>
+  <path d="M124 210V191H164L206 223H273M497 212V189H458L416 222H347" fill="none" stroke="#e8cf86" stroke-width="7" stroke-linejoin="round"/>
+  <g fill="none" stroke="#b4be99" stroke-width="5"><path d="M281 194V252M294 194V252M307 194V252M320 194V252M333 194V252M276 200H344M276 212H344M276 225H344M276 238H344"/></g>
+  <rect x="281" y="199" width="58" height="48" rx="3" fill="#091d25" stroke="#79b6a2"/>
+  <g fill="#091d25" stroke="#e8cf86"><circle cx="553" cy="185" r="5"/><circle cx="553" cy="204" r="5"/><circle cx="553" cy="223" r="5"/><circle cx="553" cy="242" r="5"/><circle cx="553" cy="261" r="5"/></g>
+  <g fill="#d6cda6" stroke="#79b6a2"><rect x="349" y="180" width="25" height="10" rx="2"/><rect x="361" y="250" width="23" height="12" rx="2"/></g>
+  <text x="210" y="262" fill="#6ee7b7" font-family="ui-monospace,monospace" font-size="10" letter-spacing="2">HLK-LD2410B</text>
+  <path d="M70 294H570M70 289V299M570 289V299" fill="none" stroke="#10b981" stroke-opacity=".3"/>
+  <text x="320" y="328" text-anchor="middle" fill="#059669" font-family="ui-monospace,monospace" font-size="12">35 × 7 mm</text>
+</svg>

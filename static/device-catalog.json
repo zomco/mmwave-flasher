@@ -3,13 +3,22 @@
   "radars": [
     {
       "id": "r60abd1",
+      "wiring": {
+        "supplyPin": "+5V", "rxPin": "RXD", "txPin": "TXD",
+        "sourcePages": "r60abd1-说明书.pdf · PDF 3–4",
+        "optional": [
+          {"pin": "S1 / S2", "description": {"zh": "手册接线图预留信号，功能与有效电平未定义", "en": "Signals in the wiring diagram; function and active level unspecified"}}
+        ]
+      },
+      "advancedFeatures": ["heart", "breathing", "sleep"],
+      "detectionGeometry": { "reportIntervalMs": 2000 },
       "name": "R60ABD1",
       "dimension": "2D",
       "status": "Completed",
       "chipFamily": "ESP32-C3",
       "config": "tests/r60abd1-esp32c3.factory.yaml",
-      "image": "device-artwork/radar-placeholder.png",
-      "imageStatus": "placeholder",
+      "image": "device-artwork/r60abd1.svg",
+      "imageStatus": "reference-concept",
       "baudRate": 115200,
       "power": "5V",
       "description": {
@@ -51,91 +60,121 @@
     },
     {
       "id": "ld2450",
+      "detectionGeometry": { "rangeMaxM": 6, "horizontalFovDeg": 120, "verticalFovDeg": 70, "reportIntervalMs": 100 },
+      "detectionSummary": { "zh": "挂壁参考；协议中的 320 mm 为示例帧，不是固定分辨率。", "en": "Wall-mount reference; 320 mm in the protocol is a sample frame, not a fixed resolution." },
+      "wiring": {
+        "supplyPin": "5V", "rxPin": "RX", "txPin": "TX",
+        "sourcePages": "ld2450-说明书 .pdf · V1.01 · PDF 7",
+        "optional": [{"pin": "PA9", "description": {"zh": "有人高 / 无人低，3.3V；模组固件 V2.05 才支持", "en": "Presence high / absence low, 3.3V; requires module firmware V2.05"}}]
+      },
+      "advancedFeatures": ["multiTarget"],
       "name": "LD2450",
       "dimension": "2D",
       "status": "Completed",
       "chipFamily": "ESP32-C3",
       "config": "tests/ld2450-esp32c3.factory.yaml",
-      "image": "device-artwork/radar-placeholder.png",
-      "imageStatus": "placeholder",
+      "image": "device-artwork/ld2450.svg",
+      "imageStatus": "reference-concept",
       "baudRate": 256000,
-      "power": null,
+      "power": "5V",
       "description": {
         "zh": "平面目标坐标与速度",
         "en": "Plan-position targets and speed"
       },
-      "range": null,
+      "range": { "zh": "最远 6 m", "en": "Up to 6 m" },
       "detectionSpecs": {
-        "horizontalAngle": null,
-        "verticalAngle": null,
+        "horizontalAngle": { "zh": "±60°", "en": "±60°" },
+        "verticalAngle": { "zh": "±35°", "en": "±35°" },
         "rangeResolution": null,
         "angleResolution": null,
-        "positionInterval": null
+        "positionInterval": { "zh": "10 Hz（0.1 s）", "en": "10 Hz (0.1 s)" }
       },
-      "specificationSource": null,
+      "specificationSource": {
+        "label": { "zh": "LD2450 说明书 V1.01 · PDF 第 4、7、9、11 页", "en": "LD2450 manual V1.01 · PDF pp. 4, 7, 9, 11" },
+        "url": "https://github.com/zomco/mmwave-component/blob/main/docs/ld2450/ld2450-%E8%AF%B4%E6%98%8E%E4%B9%A6%20.pdf"
+      },
       "specificationNote": {
-        "zh": "相关参数尚未核验，显示未知。",
-        "en": "The related figures have not been verified and are shown as unknown."
+        "zh": "手册明确 6 m、方位 ±60°、俯仰 ±35°、10 Hz。固定距离/角度分辨率未公布；协议示例 320 mm 不作为固定规格。",
+        "en": "Manual specifies 6 m, azimuth ±60°, elevation ±35° and 10 Hz. Fixed range/angular resolution is unstated; sample-frame 320 mm is not a fixed specification."
       },
       "limitations": {
         "zh": "本轮仅验证单人场景，多目标场景未专项验证。",
         "en": "This round only verified a single-person scenario; multi-target scenarios were not specifically verified."
       },
       "powerNote": {
-        "zh": "供电与逻辑电平以实物和手册为准，此处不填写未核验数值。",
-        "en": "Supply and logic level follow the physical module and its manual. Unverified numbers are omitted."
+        "zh": "5V 供电，能力 >200 mA；IO 为 3.3V。PA9 在模组固件 V2.05 支持人体存在输出，默认不接。",
+        "en": "5V supply, >200 mA capability; 3.3V IO. PA9 presence output requires module firmware V2.05 and is left unconnected."
       },
       "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2450",
       "cardDocs": null
     },
     {
       "id": "ld2410c",
+      "detectionGeometry": { "rangeMinM": 0.75, "rangeMaxM": 6, "coverageFovDeg": 120, "rangeResolutionM": 0.75 },
+      "detectionSummary": { "zh": "整体探测角 ±60°，手册未区分水平与垂直；分辨率默认 0.75 m。", "en": "Overall coverage ±60°, axes unspecified; default resolution 0.75 m." },
+      "wiring": {
+        "supplyPin": "VCC", "rxPin": "RX", "txPin": "TX",
+        "sourcePages": "ld2410c-说明书.pdf · PDF 8–9",
+        "optional": [{"pin": "OUT", "description": {"zh": "有人高 / 无人低，3.3V；光感辅助配置可影响输出", "en": "Presence high / absence low, 3.3V; light-sensing settings may affect output"}}]
+      },
+      "advancedFeatures": ["motionEnergy"],
       "name": "LD2410C",
       "dimension": "1D",
       "status": "Completed",
       "chipFamily": "ESP32-C3",
       "config": "tests/ld2410c-esp32c3.factory.yaml",
-      "image": "device-artwork/radar-placeholder.png",
-      "imageStatus": "placeholder",
+      "image": "device-artwork/ld2410c.svg",
+      "imageStatus": "reference-concept",
       "baudRate": 256000,
-      "power": null,
+      "power": "5V",
       "description": {
         "zh": "1D 存在检测与径向距离（单目标）；卡片显示 1D 距离圆弧与真实不可用/未知状态",
         "en": "1D presence and radial distance (single target); card renders a 1D range arc and explicit unavailable/unknown states"
       },
-      "range": null,
+      "range": { "zh": "0.75–6 m（可调）", "en": "0.75–6 m (adjustable)" },
       "detectionSpecs": {
         "horizontalAngle": null,
         "verticalAngle": null,
-        "rangeResolution": null,
+        "rangeResolution": { "zh": "0.75 m（默认）", "en": "0.75 m (default)" },
         "angleResolution": null,
         "positionInterval": null
       },
-      "specificationSource": null,
+      "specificationSource": {
+        "label": { "zh": "LD2410C 说明书 · PDF 第 8–9、18 页", "en": "LD2410C manual · PDF pp. 8–9, 18" },
+        "url": "https://github.com/zomco/mmwave-component/blob/main/docs/ld2410c/ld2410c-%E8%AF%B4%E6%98%8E%E4%B9%A6.pdf"
+      },
       "specificationNote": {
-        "zh": "主手册 PDF 原始页码与供电细节未在本阶段逐页核验，检测指标表暂保持未知；组件文档与固件默认按 256000 bps、1D 径向距离与单目标接入。",
-        "en": "Manual PDF page citations and full electrical limits were not audited page-by-page here and stay Unknown; the firmware integrates 1D presence and radial distance at 256000 bps."
+        "zh": "表 2：0.75–6 m、整体探测角 ±60°、距离分辨率 0.75 m；未分轴给出视角，未给出固定上报周期与角度分辨率。",
+        "en": "Table 2: 0.75–6 m, overall coverage ±60°, 0.75 m resolution. Separate axis angles, fixed reporting period and angular resolution are unstated."
       },
       "limitations": {
         "zh": "1D 单目标模型：仅输出存在、运动状态与径向距离，无 MWCP 可写安装/边界/区域配置（相关控制见 ESPHome/HA 实体）。默认网页串口配网依赖固件是否支持 Wi-Fi 扫描；当扫描返回 UNSUPPORTED 时控制台不提供手填 SSID 输入框（可用已验证的 MWCP 维护工具配网，或尝试默认已启用的备援热点 http://192.168.4.1 / BLE Improv，但这两种备援尚未经本轮实机测试）。HA 卡片需使用包含未知状态修复的新版卡片；精度、BLE、长测与多目标均未专项验证。",
         "en": "1D single-target model: outputs presence, motion state, and radial distance without writable MWCP pose/boundary/area config (use ESPHome/HA entities instead). Web serial Wi-Fi provisioning relies on firmware scan support; when wifi.scan returns UNSUPPORTED the console offers no manual SSID input box (use the verified MWCP maintenance tool, or the configured http://192.168.4.1 fallback AP / BLE Improv, neither hardware-tested on LD2410C here). Requires a newer mmwave-card release with the presence unknown/unavailable fix; accuracy, BLE, soak, and multi-target are not claimed."
       },
       "powerNote": {
-        "zh": "供电与逻辑电平以实物和官方手册为准，此处不填写未核验数值；切勿将 5V 与 3V3 同时接入雷达。",
-        "en": "Supply and logic level follow the physical module and official manual; unverified figures are omitted. Never connect both 5V and 3V3 to the radar supply."
+        "zh": "VCC 推荐 5V（表 1 为 5–12V），供电能力 >200 mA；IO 3.3V。此组合只接 5V，不接 3V3。",
+        "en": "VCC recommended 5V (Table 1 allows 5–12V), >200 mA capability; 3.3V IO. This kit uses 5V only, not 3V3."
       },
       "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2410c",
       "cardDocs": "https://github.com/zomco/mmwave-card/tree/main/docs/ld2410c"
     },
     {
       "id": "ld2410b",
+      "wiring": {
+        "supplyPin": "VCC", "rxPin": "UART_Rx", "txPin": "UART_Tx",
+        "sourcePages": "ld2410b-说明书.pdf · PDF 7–8",
+        "optional": [{"pin": "OUT", "description": {"zh": "有人高 / 无人低，3.3V；光感辅助配置可影响输出", "en": "Presence high / absence low, 3.3V; light-sensing settings may affect output"}}]
+      },
+      "advancedFeatures": ["motionEnergy"],
+      "detectionGeometry": { "rangeMinM": 0.75, "rangeMaxM": 6, "coverageFovDeg": 120, "rangeResolutionM": 0.75 },
+      "detectionSummary": { "zh": "分辨率默认 0.75 m，可选 0.2 m。", "en": "Default resolution 0.75 m; 0.2 m selectable." },
       "name": "LD2410B",
       "dimension": "1D",
       "status": "Completed",
       "chipFamily": "ESP32-C3",
       "config": "tests/ld2410b-esp32c3.factory.yaml",
-      "image": "device-artwork/radar-placeholder.png",
-      "imageStatus": "placeholder",
+      "image": "device-artwork/ld2410b.svg",
+      "imageStatus": "reference-concept",
       "baudRate": 256000,
       "power": "5V",
       "description": {
@@ -180,13 +219,21 @@
     },
     {
       "id": "ld2420",
+      "wiring": {
+        "supplyPin": "3V3", "rxPin": "RX", "txPin": "OT1 (TX)",
+        "sourcePages": "ld2420-说明书.pdf · PDF 7",
+        "optional": [{"pin": "OT2", "description": {"zh": "有人高 / 无人低，0–3.3V", "en": "Presence high / absence low, 0–3.3V"}}]
+      },
+      "advancedFeatures": ["microMotion"],
+      "detectionGeometry": { "rangeMinM": 0.2, "rangeMaxM": 8, "horizontalFovDeg": 120, "verticalFovDeg": 120, "rangeResolutionM": 0.7, "reportIntervalMs": 100 },
+      "detectionSummary": { "zh": "挂壁：运动 8 m，微动 6 m。", "en": "Wall mount: moving 8 m; micro-motion 6 m." },
       "name": "LD2420",
       "dimension": "1D",
       "status": "Completed",
       "chipFamily": "ESP32-C3",
       "config": "tests/ld2420-esp32c3.factory.yaml",
-      "image": "device-artwork/radar-placeholder.png",
-      "imageStatus": "placeholder",
+      "image": "device-artwork/ld2420.svg",
+      "imageStatus": "reference-concept",
       "baudRate": 115200,
       "power": "3V3",
       "description": {
@@ -240,13 +287,22 @@
     },
     {
       "id": "ld2452",
+      "wiring": {
+        "supplyPin": "J1 · 5V", "rxPin": "J1 · RX", "txPin": "J1 · TX",
+        "sourcePages": "ld2452-说明书.pdf · PDF 5、18",
+        "note": {"zh": "图示为 5V 版本；3.3V 版本须先核对板上阻容配置。", "en": "Shown for the 5V variant; verify board components before using a 3.3V variant."},
+        "optional": [{"pin": "J2 · DEBUG", "description": {"zh": "调试串口 TX，不是人体存在输出", "en": "Debug UART TX, not a presence output"}}]
+      },
+      "advancedFeatures": ["multiTarget"],
+      "detectionGeometry": { "rangeMaxM": 6, "horizontalFovDeg": 120, "verticalFovDeg": 60, "rangeResolutionM": 0.72, "reportIntervalMs": 100 },
+      "detectionSummary": { "zh": "挂壁安装参考参数。", "en": "Wall-mount reference specifications." },
       "name": "LD2452",
       "dimension": "2D",
       "status": "Completed",
       "chipFamily": "ESP32-C3",
       "config": "tests/ld2452-esp32c3.factory.yaml",
-      "image": "device-artwork/radar-placeholder.png",
-      "imageStatus": "placeholder",
+      "image": "device-artwork/ld2452.svg",
+      "imageStatus": "reference-concept",
       "baudRate": 9600,
       "power": "5V",
       "description": {
@@ -300,13 +356,21 @@
     },
     {
       "id": "ld2453",
+      "wiring": {
+        "supplyPin": "J1 · 3.3V", "rxPin": "J1 · RX", "txPin": "J1 · TX",
+        "sourcePages": "ld2453-说明书.pdf · PDF 5",
+        "optional": []
+      },
+      "advancedFeatures": ["multiTarget"],
+      "detectionGeometry": { "rangeMaxM": 6, "horizontalFovDeg": 80, "verticalFovDeg": 60, "rangeResolutionM": 0.72, "reportIntervalMs": 100 },
+      "detectionSummary": { "zh": "手册额定参数；0.15 m 为精度，不是分辨率。", "en": "Manual ratings; 0.15 m is accuracy, not resolution." },
       "name": "LD2453",
       "dimension": "2D",
       "status": "Completed",
       "chipFamily": "ESP32-C3",
       "config": "tests/ld2453-esp32c3.factory.yaml",
-      "image": "device-artwork/radar-placeholder.png",
-      "imageStatus": "placeholder",
+      "image": "device-artwork/ld2453.svg",
+      "imageStatus": "reference-concept",
       "baudRate": 256000,
       "power": "3V3",
       "description": {
@@ -314,33 +378,33 @@
         "en": "2D plan position, speed, and presence, up to three targets."
       },
       "range": {
-        "zh": "随附协议 V1.03 未给出最远距离",
-        "en": "Bundled protocol V1.03 does not state a maximum range"
+        "zh": "最远 6 m",
+        "en": "Up to 6 m"
       },
       "detectionSpecs": {
         "horizontalAngle": {
-          "zh": "±40°（组件文档引用数据手册 §6，天线法线为 0°）",
-          "en": "±40° (component docs cite datasheet §6, antenna normal at 0°)"
+          "zh": "±40°（天线法线为 0°）",
+          "en": "±40° (antenna normal at 0°)"
         },
-        "verticalAngle": null,
-        "rangeResolution": null,
+        "verticalAngle": { "zh": "±30°", "en": "±30°" },
+        "rangeResolution": { "zh": "0.72 m", "en": "0.72 m" },
         "angleResolution": null,
-        "positionInterval": null
+        "positionInterval": { "zh": "10 Hz（0.1 s）", "en": "10 Hz (0.1 s)" }
       },
       "specificationSource": {
         "label": {
-          "zh": "LD2453 通信协议 V1.03",
-          "en": "LD2453 protocol V1.03"
+          "zh": "LD2453 说明书 · PDF 第 3–5、17 页；协议 V1.03",
+          "en": "LD2453 manual · PDF pp. 3–5, 17; protocol V1.03"
         },
-        "url": "https://github.com/zomco/mmwave-component/blob/main/docs/ld2453/ld2453-%E9%80%9A%E4%BF%A1%E5%8D%8F%E8%AE%AE.txt"
+        "url": "https://github.com/zomco/mmwave-component/blob/main/docs/ld2453/ld2453-%E8%AF%B4%E6%98%8E%E4%B9%A6.pdf"
       },
       "specificationNote": {
-        "zh": "供电、IO、波特率和最多三个目标输出来自随附协议 V1.03。方位 ±40° 只引用组件文档对数据手册 §6 的转述。状态表中的 6 m、俯仰 ±30° 和 0.72 m 没有在随附协议里复述，因此这里不写成已核规格。协议示例里的 320 mm 是一帧上报的分辨率，不是固定规格。",
-        "en": "Supply, IO, baud and the three-target output come from bundled protocol V1.03. The ±40° azimuth is only the component doc's citation of datasheet §6. The status table's 6 m, ±30° elevation and 0.72 m are not restated in that protocol, so they are not shown as checked figures. A 320 mm value in the protocol is one reported frame, not a fixed specification."
+        "zh": "说明书表 2-1 给出 6 m、0.72 m、10 Hz；第 3 页给出方位 ±40°、俯仰 ±30°。0.15 m 和 2–20° 为精度，不代作分辨率。协议示例 320 mm 不作为固定规格。",
+        "en": "Manual Table 2-1 gives 6 m, 0.72 m and 10 Hz; PDF p. 3 gives ±40° azimuth and ±30° elevation. 0.15 m and 2–20° are accuracy, not resolution. Sample-frame 320 mm is not a fixed specification."
       },
       "limitations": {
-        "zh": "随附协议给出最多三个目标，但同时多目标、测距精度、耐久、BLE 和实机页面显示都还不是已验收能力。组件文档记录约 20° 扇区旋转，yaw 不能校正。俯仰角和固定距离分辨率未在随附协议中给出。",
-        "en": "The bundled protocol reports up to three targets, but simultaneous multi-target behavior, ranging accuracy, durability, BLE, and live-page display are not accepted capabilities. Component docs record an about-20° fan rotation that yaw cannot correct. Elevation and a fixed range resolution are not stated in the bundled protocol."
+        "zh": "随附协议给出最多三个目标，但同时多目标、测距精度、耐久、BLE 和实机页面显示都还不是已验收能力。组件文档记录约 20° 扇区旋转，yaw 不能校正。说明书规格不代表上述项目已实测。",
+        "en": "The bundled protocol reports up to three targets, but simultaneous multi-target behavior, ranging accuracy, durability, BLE, and live-page display are not accepted capabilities. Component docs record an about-20° fan rotation that yaw cannot correct. Manual specifications do not establish hardware validation."
       },
       "powerNote": {
         "zh": "J1-1 RX，J1-2 TX，J1-3 GND，J1-4 3.3 V。供电为 3.3 V 且大于 200 mA。IO 为 3.3 V，不要把 5 V 接到本型号电源或 IO。",
@@ -351,13 +415,21 @@
     },
     {
       "id": "ld2454",
+      "wiring": {
+        "supplyPin": "J1 · 5V", "rxPin": "J1 · R (RX)", "txPin": "J1 · T (TX)", "gndPin": "J1 · G",
+        "sourcePages": "ld2454-说明书.pdf · PDF 6–7",
+        "optional": []
+      },
+      "advancedFeatures": ["multiTarget"],
+      "detectionGeometry": { "rangeMaxM": 8, "horizontalFovDeg": 120, "verticalFovDeg": 60, "reportIntervalMs": 100 },
+      "detectionSummary": { "zh": "标称 8 m；挂壁示意图为 6 m。", "en": "Rated 8 m; wall-mount diagram shows 6 m." },
       "name": "LD2454",
       "dimension": "2D",
       "status": "Completed",
       "chipFamily": "ESP32-C3",
       "config": "tests/ld2454-esp32c3.factory.yaml",
-      "image": "device-artwork/radar-placeholder.png",
-      "imageStatus": "placeholder",
+      "image": "device-artwork/ld2454.svg",
+      "imageStatus": "reference-concept",
       "baudRate": 256000,
       "power": "5V",
       "description": {
@@ -408,117 +480,154 @@
     },
     {
       "id": "ld2411s",
+      "detectionGeometry": { "rangeMinM": 0.3, "rangeMaxM": 6, "horizontalFovDeg": 90, "verticalFovDeg": 40, "rangeResolutionM": 0.75, "reportIntervalMs": 50 },
+      "detectionSummary": { "zh": "运动 6 m，微动 3.5 m；角度按手册图 6 安装方向，20 Hz 为表 1 参考值。", "en": "Moving 6 m, micro-motion 3.5 m; angles follow Fig. 6 orientation, 20 Hz is the Table 1 reference." },
+      "wiring": {
+        "supplyPin": "VCC", "rxPin": "UART_Rx", "txPin": "UART_Tx",
+        "sourcePages": "ld2411s-说明书.pdf · V1.02 · PDF 6",
+        "optional": [{"pin": "OUT", "description": {"zh": "手册标为预留，未定义人体存在电平", "en": "Reserved in manual; no presence level defined"}}]
+      },
+      "advancedFeatures": ["microMotion"],
       "name": "LD2411S",
       "dimension": "1D",
       "status": "Completed",
       "chipFamily": "ESP32-C3",
       "config": "tests/ld2411s-esp32c3.factory.yaml",
-      "image": "device-artwork/radar-placeholder.png",
-      "imageStatus": "placeholder",
+      "image": "device-artwork/ld2411s.svg",
+      "imageStatus": "reference-concept",
       "baudRate": 256000,
-      "power": null,
+      "power": "5V",
       "description": {
         "zh": "1D 运动与微动检测及径向距离（单目标）；卡片显示 1D 距离与真实不可用/未知状态",
         "en": "1D motion and micro-motion detection with radial distance (single target); card renders 1D distance and explicit unavailable/unknown states"
       },
-      "range": null,
+      "range": { "zh": "运动 0.3–6 m / 微动 0.3–3.5 m", "en": "Moving 0.3–6 m / micro-motion 0.3–3.5 m" },
       "detectionSpecs": {
-        "horizontalAngle": null,
-        "verticalAngle": null,
-        "rangeResolution": null,
+        "horizontalAngle": { "zh": "±45°（图 6 安装方向）", "en": "±45° (Fig. 6 orientation)" },
+        "verticalAngle": { "zh": "±20°（图 6 安装方向）", "en": "±20° (Fig. 6 orientation)" },
+        "rangeResolution": { "zh": "0.75 m（第 9 页）", "en": "0.75 m (p. 9)" },
         "angleResolution": null,
-        "positionInterval": null
+        "positionInterval": { "zh": "20 Hz（50 ms）", "en": "20 Hz (50 ms)" }
       },
-      "specificationSource": null,
+      "specificationSource": {
+        "label": { "zh": "LD2411S 说明书 V1.02 · PDF 第 3–4、6、8–9 页", "en": "LD2411S manual V1.02 · PDF pp. 3–4, 6, 8–9" },
+        "url": "https://github.com/zomco/mmwave-component/blob/main/docs/ld2411s/ld2411s-%E8%AF%B4%E6%98%8E%E4%B9%A6.pdf"
+      },
       "specificationNote": {
-        "zh": "检测距离、角度与分辨率未按手册逐项核验，保持未知，不能当作产品规格。固件按 256000 bps、1D 径向距离与单目标接入。",
-        "en": "Range, angle and resolution have not been checked against the manual and stay Unknown; they are not product specifications. The firmware integrates 1D presence and radial distance at 256000 bps."
+        "zh": "第 8 页图 6 的安装方向明确 X 水平 ±45°、Y 垂直 ±20°；第 3 页方位/俯仰顺序不同，此处按安装图。第 9 页明确物理分辨率 0.75 m，±5 cm 为精度。表 1 为 50 ms 上报，第 8 页另称帧周期约 100 ms，动画用表 1 参考值，不保证实际频率。",
+        "en": "PDF p. 8 Fig. 6 specifies horizontal X ±45° and vertical Y ±20°; p. 3 reverses the azimuth/elevation order, so the installation diagram is used. P. 9 states 0.75 m physical resolution; ±5 cm is accuracy. Table 1 lists 50 ms reporting, while p. 8 mentions about 100 ms frames; animation uses Table 1, not a guaranteed rate."
       },
       "limitations": {
         "zh": "模组自身波特率必须与 ESP 侧的 256000 8N1 一致；只刷 ESP 固件不能恢复模组保存的通信设置。本型号不提供 BLE Improv 配网，可用入口为已保存的 Wi-Fi 凭据、MWCP WIFI_PROVISION 和 ESPHome 备援热点。HA 卡片需使用包含不可用状态修复的新版卡片。精度、长测、全部配置写入与浏览器矩阵未验证。",
         "en": "The module's own baud rate must match the ESP side at 256000 8N1; flashing the ESP firmware alone does not restore the module's stored communication settings. BLE Improv provisioning is not available on this model; the remaining entries are stored Wi-Fi credentials, MWCP WIFI_PROVISION and the ESPHome fallback AP. Requires a newer mmwave-card release with the presence unknown/unavailable fix. Accuracy, soak, full configuration writes and browser matrices are not verified."
       },
       "powerNote": {
-        "zh": "供电与逻辑电平以实物和官方手册为准，此处不填写未核验数值；切勿将 5V 与 3V3 同时接入雷达。",
-        "en": "Supply and logic level follow the physical module and official manual; unverified figures are omitted. Never connect both 5V and 3V3 to the radar supply."
+        "zh": "VCC 典型 5V（4.5–5.5V）。OUT 仅预留，默认悬空；手册未明确 UART 逻辑阈值，接线前核对 3.3V IO 兼容性。",
+        "en": "VCC nominal 5V (4.5–5.5V). OUT is reserved and left unconnected. UART logic thresholds are unspecified; verify 3.3V IO compatibility."
       },
       "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2411s",
       "cardDocs": "https://github.com/zomco/mmwave-card/tree/main/docs/ld2411s"
     },
     {
       "id": "rd03e",
+      "detectionGeometry": { "rangeMinM": 0.3, "rangeMaxM": 6, "horizontalFovDeg": 40, "verticalFovDeg": 90, "reportIntervalMs": 50 },
+      "detectionSummary": { "zh": "运动 6 m，微动 3.5 m；20 Hz 为模组上报，固件可降频发布。", "en": "Moving 6 m, micro-motion 3.5 m; module reports at 20 Hz, firmware may publish slower." },
+      "wiring": {
+        "supplyPin": "VCC", "rxPin": "RX", "txPin": "OT1 (TX)",
+        "sourcePages": "rd03e-规格书.pdf · V1.0.1 · PDF 9",
+        "optional": [{"pin": "OT2", "description": {"zh": "新版规格书标为预留；旧说明书为备用 TX，不能假定为人体存在输出", "en": "Reserved in newer datasheet; backup TX in older manual, not a documented presence output"}}]
+      },
       "name": "RD03E",
       "dimension": "1D",
       "status": "Completed",
       "chipFamily": "ESP32-C3",
       "config": "tests/rd03e-esp32c3.factory.yaml",
-      "image": "device-artwork/radar-placeholder.png",
-      "imageStatus": "placeholder",
+      "image": "device-artwork/rd03e.svg",
+      "imageStatus": "reference-concept",
       "baudRate": 256000,
-      "power": null,
+      "power": "5V",
       "description": {
         "zh": "1D 存在检测与径向距离。房间坐标是距离投影，不是实测二维坐标。",
         "en": "1D presence and radial distance. Room coordinates are a projection, not a measured 2D position."
       },
-      "range": null,
+      "range": { "zh": "运动 0.3–6 m / 微动 0.3–3.5 m", "en": "Moving 0.3–6 m / micro-motion 0.3–3.5 m" },
       "detectionSpecs": {
-        "horizontalAngle": null,
-        "verticalAngle": null,
+        "horizontalAngle": { "zh": "±20°", "en": "±20°" },
+        "verticalAngle": { "zh": "±45°", "en": "±45°" },
         "rangeResolution": null,
         "angleResolution": null,
-        "positionInterval": null
+        "positionInterval": { "zh": "20 Hz（50 ms）", "en": "20 Hz (50 ms)" }
       },
-      "specificationSource": null,
+      "specificationSource": {
+        "label": { "zh": "RD03E 规格书 V1.0.1 · PDF 第 5–9、14 页；说明书第 5–6 页", "en": "RD03E datasheet V1.0.1 · PDF pp. 5–9, 14; manual pp. 5–6" },
+        "url": "https://github.com/zomco/mmwave-component/blob/main/docs/rd03e/rd03e-%E8%A7%84%E6%A0%BC%E4%B9%A6.pdf"
+      },
       "specificationNote": {
-        "zh": "检测距离、角度和分辨率未在本轮按手册逐项核验，保持未知，不能当作产品规格。固件按 256000 bps、1D 径向距离接入。",
-        "en": "Range, angle and resolution were not rechecked against the manual in this round and stay Unknown. They are not product specifications. The firmware integrates 1D presence and radial distance at 256000 bps."
+        "zh": "采用精准测距模式的方位 ±20°、俯仰 ±45°；不混入手势模式角度。±5 cm 为精度，不作为分辨率。",
+        "en": "Uses ranging-mode ±20° azimuth / ±45° elevation, not gesture-mode angles. ±5 cm is accuracy, not resolution."
       },
       "limitations": {
         "zh": "基本网页、标准 OTA 和单台 HA 卡片已通过。没有 BLE Improv；可用入口是已保存的 Wi-Fi、MWCP WIFI_PROVISION 和 ESPHome 备援热点。定时启动确认、异常回滚、断电、长连接和诊断未验证。",
         "en": "Basic web, standard OTA and one Home Assistant card passed. BLE Improv is absent; stored Wi-Fi, MWCP WIFI_PROVISION and the ESPHome fallback AP remain. Timed boot confirmation, crash rollback, power loss, soak and diagnostics are not verified."
       },
       "powerNote": {
-        "zh": "供电与逻辑电平以实物和手册为准，此处不填写未核验数值。",
-        "en": "Supply and logic level follow the physical module and its manual. Unverified numbers are omitted."
+        "zh": "VCC 5V，供电能力 ≥200 mA。说明书 UART 为 0–3.3V，新版规格书电气表使用 VDD 上限，接线前核对实物 TX 电平；OT2 默认悬空。",
+        "en": "VCC 5V, ≥200 mA capability. Manual lists UART 0–3.3V; newer electrical table uses VDD upper bounds. Verify physical TX level; leave OT2 unconnected."
       },
       "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/rd03e",
       "cardDocs": "https://github.com/zomco/mmwave-card/tree/main/docs/rd03e"
     },
     {
       "id": "ld2412",
+      "detectionGeometry": { "rangeMinM": 0.75, "rangeMaxM": 9, "coverageFovDeg": 150, "rangeResolutionM": 0.75 },
+      "detectionSummary": { "zh": "整体探测角 ±75°；未分轴标注，固定上报周期未知。", "en": "Overall coverage ±75°; axes unspecified, fixed report period unknown." },
+      "wiring": {
+        "supplyPin": "+5V", "rxPin": "RX", "txPin": "TX",
+        "sourcePages": "ld2412-说明书.pdf · V1.02 · PDF 8–9",
+        "note": {"zh": "本组合接 +5V。可改用 3V3 引脚供电，但两路不可同时连接。", "en": "This kit uses +5V. The 3V3 pin is an alternative; never connect both supplies."},
+        "optional": [
+          {"pin": "OUT", "description": {"zh": "默认有人高 / 无人低，3.3V；极性可配置", "en": "Default presence high / absence low, 3.3V; configurable polarity"}},
+          {"pin": "3V3", "description": {"zh": "备用供电输入，使用 +5V 时不接", "en": "Alternative supply input, unconnected when using +5V"}},
+          {"pin": "G", "description": {"zh": "另一接地点，主 GND 已共地", "en": "Additional ground; main GND already connected"}}
+        ]
+      },
+      "advancedFeatures": ["motionEnergy"],
       "name": "LD2412",
       "dimension": "1D",
       "status": "Completed",
       "chipFamily": "ESP32-C3",
       "config": "tests/ld2412-esp32c3.factory.yaml",
-      "image": "device-artwork/radar-placeholder.png",
-      "imageStatus": "placeholder",
+      "image": "device-artwork/ld2412.svg",
+      "imageStatus": "reference-concept",
       "baudRate": 115200,
-      "power": null,
+      "power": "5V",
       "description": {
         "zh": "1D 存在检测与径向距离。房间坐标是距离投影，不是实测二维坐标。",
         "en": "1D presence and radial distance. Room coordinates are a projection, not a measured 2D position."
       },
-      "range": null,
+      "range": { "zh": "0.75–9 m（可调）", "en": "0.75–9 m (adjustable)" },
       "detectionSpecs": {
         "horizontalAngle": null,
         "verticalAngle": null,
-        "rangeResolution": null,
+        "rangeResolution": { "zh": "0.75 m", "en": "0.75 m" },
         "angleResolution": null,
         "positionInterval": null
       },
-      "specificationSource": null,
+      "specificationSource": {
+        "label": { "zh": "LD2412 说明书 V1.02 · PDF 第 8–9、14 页", "en": "LD2412 manual V1.02 · PDF pp. 8–9, 14" },
+        "url": "https://github.com/zomco/mmwave-component/blob/main/docs/ld2412/ld2412-%E8%AF%B4%E6%98%8E%E4%B9%A6.pdf"
+      },
       "specificationNote": {
-        "zh": "检测距离、角度和分辨率未在本轮按手册逐项核验，保持未知，不能当作产品规格。固件按 115200 bps、1D 径向距离接入。",
-        "en": "Range, angle and resolution were not rechecked against the manual in this round and stay Unknown. They are not product specifications. The firmware integrates 1D presence and radial distance at 115200 bps."
+        "zh": "表 2：0.75–9 m、整体探测角 ±75°、距离分辨率 0.75 m；不能以可配置距离门上限推导实际探测距离，也不能用协议厘米单位推导精度。",
+        "en": "Table 2: 0.75–9 m, overall coverage ±75°, 0.75 m resolution. Configurable gate limits do not establish physical range; protocol centimetres do not establish accuracy."
       },
       "limitations": {
         "zh": "基本网页、标准 OTA（Alpha.13 已通过 web-server OTA 实机更新验证；update 实体的稳定别名在 Beta 晋级前不存在）、HA 实体绑定与卡片渲染已通过（有人带距离、距离未知、无人三种状态）。没有 BLE Improv；可用入口是已保存的 Wi-Fi、MWCP WIFI_PROVISION 和 ESPHome 备援热点。精度标定、长连接、断电、异常回滚、参数矩阵和完整配置写入面未验证。",
         "en": "Basic web, standard OTA (v0.1.0-alpha.13 verified on hardware via the web-server OTA transport; the update entity's stable alias does not exist until Beta promotion), Home Assistant entity binding and card rendering passed (presence with a distance, unknown distance, absence). BLE Improv is absent; stored Wi-Fi, MWCP WIFI_PROVISION and the ESPHome fallback AP remain. Accuracy calibration, soak, power loss, crash rollback, the parameter matrix and the full configuration write surface are not verified."
       },
       "powerNote": {
-        "zh": "供电与逻辑电平以实物和手册为准，此处不填写未核验数值。",
-        "en": "Supply and logic level follow the physical module and its manual. Unverified numbers are omitted."
+        "zh": "+5V 与 3V3 可任选其一供电，能力 >200 mA，严禁同时接入；本组合默认接 +5V，3V3 悬空。IO 为 3.3V。",
+        "en": "Choose either +5V or 3V3, >200 mA capability; never connect both. This kit uses +5V and leaves 3V3 unconnected. IO is 3.3V."
       },
       "docs": "https://github.com/zomco/mmwave-component/tree/main/docs/ld2412",
       "cardDocs": "https://github.com/zomco/mmwave-card/tree/main/docs/ld2412"

@@ -23,7 +23,7 @@ test('LD2410B specifications keep verified manual figures and mark unstated fiel
   assert.equal(radar.dimension, '1D');
   assert.equal(radar.power, '5V');
   assert.equal(radar.baudRate, 256000);
-  assert.equal(radar.imageStatus, 'placeholder');
+  assert.equal(radar.imageStatus, 'reference-concept');
   assert.match(radar.range.en, /0\.75–6 m/);
   assert.match(radar.detectionSpecs.rangeResolution.en, /0\.75 m/);
   for (const key of ['horizontalAngle', 'verticalAngle', 'angleResolution', 'positionInterval']) {
@@ -41,7 +41,7 @@ test('LD2420 specifications match V1.3.2 manual figures, keep accuracy separate 
   assert.equal(radar.chipFamily, 'ESP32-C3');
   assert.equal(radar.power, '3V3');
   assert.equal(radar.baudRate, 115200);
-  assert.equal(radar.imageStatus, 'placeholder');
+  assert.equal(radar.imageStatus, 'reference-concept');
   assert.match(radar.range.en, /0\.2–8 m/);
   assert.match(radar.detectionSpecs.horizontalAngle.en, /±60°/);
   assert.match(radar.detectionSpecs.verticalAngle.en, /±60°/);
@@ -62,7 +62,7 @@ test('LD2452 specifications match V1.4 manual figures, keep accuracy separate fr
   assert.equal(radar.chipFamily, 'ESP32-C3');
   assert.equal(radar.power, '5V');
   assert.equal(radar.baudRate, 9600);
-  assert.equal(radar.imageStatus, 'placeholder');
+  assert.equal(radar.imageStatus, 'reference-concept');
   assert.match(radar.range.en, /6 m/);
   assert.match(radar.detectionSpecs.horizontalAngle.en, /±60°/);
   assert.match(radar.detectionSpecs.verticalAngle.en, /±30°/);
@@ -112,7 +112,7 @@ test('LD2454 specifications match V1.00 manual figures, distinguish 8 m spec vs 
   assert.equal(radar.chipFamily, 'ESP32-C3');
   assert.equal(radar.power, '5V');
   assert.equal(radar.baudRate, 256000);
-  assert.equal(radar.imageStatus, 'placeholder');
+  assert.equal(radar.imageStatus, 'reference-concept');
   assert.match(radar.range.en, /8 m spec.*6 m/);
   assert.match(radar.detectionSpecs.horizontalAngle.en, /±60°/);
   assert.match(radar.detectionSpecs.verticalAngle.en, /±30°/);
@@ -197,9 +197,13 @@ test('radar details show all fields, localize unknowns and retain documented val
     assert.ok(html.includes('>2 s</dd>'));
     assert.ok(html.includes(radars[0].specificationSource.url));
     assert.ok(html.includes(copy[language].docs));
-    const missing = render({ ...radars[0], range: undefined, detectionSpecs: { horizontalAngle: { zh: ' ', en: '' } } }, language);
+    assert.ok(html.includes('data-shape="cone"'));
+    assert.ok(html.includes('data-period-ms="2000"'));
+    const missing = render({ ...radars[0], detectionGeometry: {} }, language);
     assert.equal(missing.split(`>${copy[language].specs.unknown}</dd>`).length - 1, 6);
-    const known = render({ ...radars[0], range: { en: '6 m' }, detectionSpecs: { horizontalAngle: { zh: '±60°', en: '±60°' }, rangeResolution: { en: '0.72 m' } } }, language);
-    for (const value of ['6 m', '±60°', '0.72 m']) assert.ok(known.includes(`>${value}</dd>`));
+    const known = render({ ...radars[0], dimension: '1D', detectionGeometry: { rangeMaxM: 6, horizontalFovDeg: 120, rangeResolutionM: 0.72, reportIntervalMs: 100 } }, language);
+    for (const value of ['≤ 6 m', '±60°', '0.72 m']) assert.ok(known.includes(`>${value}</dd>`));
+    assert.ok(known.includes('data-shape="fan"'));
+    assert.ok(known.includes('data-period-ms="100"'));
   }
 });

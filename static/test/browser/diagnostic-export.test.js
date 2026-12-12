@@ -64,14 +64,9 @@ test('simulated console downloads a diagnostic without a serial port', async () 
       };
     })()`);
     await click(socket, '诊断');
-    await click(socket, '导出诊断摘要');
-    const before = await captured(socket);
-    assert.equal(before.diagnostic_format, 'connection-summary-1');
-    assert.equal(before.build.status, 'unknown');
-    assert.equal(before.build.commit, null);
-    assert.equal(before.identity, null);
-    assert.equal(before.connection.attempts.length, 0);
-    assert.equal(JSON.stringify(before).includes('do-not-export'), false);
+    assert.equal(await evaluate(socket, `!!document.querySelector('[data-testid="connection-prompt"]')`), true);
+    assert.equal(await evaluate(socket, `document.querySelector('[role="tabpanel"]').querySelectorAll('button, details, input').length`), 0);
+    assert.equal(await evaluate(socket, 'window.__captured.length'), 0);
     assert.equal(await evaluate(socket, 'window.__serialRequests'), 0);
 
     await click(socket, '实时');

@@ -29,6 +29,12 @@ export default function ConsoleView({ language, session, snapshot, support, onCo
   const t = consoleCopy[language] || consoleCopy.en;
   const u = presentation[language] || presentation.en;
   const [tab, setTab] = useState('live');
+  // Keep post-connection history/export available after disconnect, but do not
+  // mount any feature panels before the first successful initialization.
+  const [hasConnected, setHasConnected] = useState(() => Boolean(
+    snapshot.sessionLive && snapshot.identity && snapshot.layers.protocol === 'online' && portPhase !== 'connecting'
+  ));
+  const [connecting, setConnecting] = useState(false);
   const [message, setMessage] = useState('');
   const [includeNetwork, setIncludeNetwork] = useState(false);
   /** Recording lifecycle: 'idle' → 'recording' → 'stopped'. */
@@ -101,14 +107,25 @@ export default function ConsoleView({ language, session, snapshot, support, onCo
 
   const connect = async () => {
     setMessage('');
-    const result = await onConnect();
-    if (result && result.reason === 'chooser_cancelled') setMessage(t.cancelled);
-    else if (result && result.reason === 'no_web_serial') setMessage(t.unsupported);
-    else if (result && result.reason === 'insecure_context') setMessage(t.insecure);
-    else if (result && result.reason === 'installer_holds_port') setMessage(t.installerHold);
-    else if (result && (result.reason === 'port_busy' || result.reason === 'peer_holds_port')) setMessage(t.busy);
-    else if (result && result.reason === 'timeout') setMessage(t.noResponse);
-    else if (result && !result.ok) setMessage(result.reason || t.noResponse);
+    setConnecting(true);
+    try {
+      const result = await onConnect();
+      if (result?.ok) {
+        setHasConnected(true);
+        if (!hasConnected) setTab('live');
+      }
+      else if (result && result.reason === 'chooser_cancelled') setMessage(t.cancelled);
+      else if (result && result.reason === 'no_web_serial') setMessage(t.unsupported);
+      else if (result && result.reason === 'insecure_context') setMessage(t.insecure);
+      else if (result && result.reason === 'installer_holds_port') setMessage(t.installerHold);
+      else if (result && (result.reason === 'port_busy' || result.reason === 'peer_holds_port')) setMessage(t.busy);
+      else if (result && result.reason === 'timeout') setMessage(t.noResponse);
+      else if (result && !result.ok) setMessage(result.reason || t.noResponse);
+    } catch (error) {
+      setMessage(error?.message || t.noResponse);
+    } finally {
+      setConnecting(false);
+    }
   };
 
   /** RDE-3: request clear (goes through confirmation); only when not recording. */
@@ -155,7 +172,11 @@ export default function ConsoleView({ language, session, snapshot, support, onCo
     if (!session || typeof session.rehandshake !== 'function') return;
     try {
       const result = await session.rehandshake();
-      if (result && !result.ok) setMessage(result.reason || t.noResponse);
+      if (result?.ok) {
+        setHasConnected(true);
+        if (!hasConnected) setTab('live');
+      }
+      else if (result && !result.ok) setMessage(result.reason || t.noResponse);
     } catch (error) {
       setMessage(error && error.message ? error.message : t.noResponse);
     }
@@ -173,7 +194,7 @@ export default function ConsoleView({ language, session, snapshot, support, onCo
           {snap.layers.protocol === 'session_expired' && <button className="primary-button" onClick={rehandshake}>{t.rehandshake}</button>}
           {holdDisconnect || snap.layers.port === 'open' || snap.layers.protocol === 'online' || snap.layers.protocol === 'handshake' || snap.layers.protocol === 'session_expired'
             ? <button className="secondary-button" onClick={onDisconnect} disabled={portPhase === 'closing'}><Unplug size={16} />{t.disconnect}</button>
-            : <button className="primary-button" onClick={connect} disabled={!support.ok || busy || portPhase === 'installer' || portPhase === 'connecting' || portPhase === 'closing'}><Plug size={16} />{t.connect}</button>}
+            : <button className="primary-button" onClick={connect} disabled={!support.ok || busy || connecting || portPhase === 'installer' || portPhase === 'connecting' || portPhase === 'closing'}><Plug size={16} />{t.connect}</button>}
         </div>
       </div>
       <p className="mt-2 text-sm"><a className="text-link" href={t.guideHref} target="_blank" rel="noreferrer">{t.guide}</a></p>
@@ -197,6 +218,7 @@ export default function ConsoleView({ language, session, snapshot, support, onCo
         </div>
       </div>
       <div className="mt-6" role="tabpanel">
+        {!hasConnected ? <ConnectionPrompt u={u} connecting={connecting || portPhase === 'connecting' || snap.layers.protocol === 'handshake'}/> : <>
         {tab === 'live' && !snap.identity && <div className="soft-surface grid min-h-52 place-content-center gap-2 p-8 text-center"><Usb className="mx-auto mb-2 text-brand-600" size={32}/><h3 className="font-semibold">{u.empty}</h3><p className="muted text-sm">{u.emptyHint}</p></div>}
         {tab === 'live' && snap.identity && <Live t={t} u={u} snap={snap} rows={rows} reading={display}/>}
         {tab === 'config' && <Config t={t} u={u} session={session} snap={snap} />}
@@ -224,10 +246,19 @@ export default function ConsoleView({ language, session, snapshot, support, onCo
           />
           <Diag t={t} u={u} session={session} snap={snap} includeNetwork={includeNetwork} setIncludeNetwork={setIncludeNetwork} />
         </>}
+        </>}
       </div>
       </div></div>
     </div>
   </section>;
+}
+
+function ConnectionPrompt({ u, connecting }) {
+  return <div className="soft-surface grid min-h-52 place-content-center gap-3 p-8 text-center" data-testid="connection-prompt" role="status">
+    <Usb className={`mx-auto mb-1 text-brand-600${connecting ? ' animate-pulse' : ''}`} size={32} aria-hidden="true"/>
+    <h3 className="font-semibold">{connecting ? u.connectingTitle : u.connectFirst}</h3>
+    <p className="muted max-w-md text-sm leading-6">{connecting ? u.connectingHint : u.connectFirstHint}</p>
+  </div>;
 }
 
 function Recording({ t, u, snap, recordState, recording, confirmDiscard, confirmAction, onRecord, onClear, onConfirmDiscard, onClearNow, onConfirmNew, onConfirmClear }) {

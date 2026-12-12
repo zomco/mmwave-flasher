@@ -109,6 +109,9 @@ test('a checked Beta manifest can flash only while the port is free', async () =
     const rejected = await evaluate(socket, 'window.__mwcp.port.open().then(() => "opened", (error) => error && error.name)');
     assert.equal(rejected, 'InvalidStateError');
     assert.equal(await evaluate(socket, 'window.__mwcp.port.openCalls'), 1);
+    // HELLO precedes capability/config initialization; the shared connection
+    // prompt must disappear before the first configuration interaction.
+    await waitForText(socket, { timeoutMs: 8000, commandTimeoutMs: 1000, match: '雷达原生' });
 
     await socket.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await clickExact(socket, '配置');

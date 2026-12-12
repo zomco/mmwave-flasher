@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-labelledby="title description">
+  <title id="title">LD2454 · antenna side</title>
+  <desc id="description">Concept based on LD2454 manual PDF page 6: 34 by 15 mm PCB with edge cut-outs, three vertical antenna pairs and upper-left central chip. Not a pinout.</desc>
+  <defs>
+    <linearGradient id="pcb" x2=".8" y2="1"><stop stop-color="#164e49"/><stop offset="1" stop-color="#082f35"/></linearGradient>
+    <linearGradient id="copper" x2="0" y2="1"><stop stop-color="#fde9a2"/><stop offset="1" stop-color="#d6b66a"/></linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#10b981" stroke-opacity=".09"/></pattern>
+  </defs>
+  <rect x="24" y="48" width="592" height="384" rx="24" fill="url(#grid)"/>
+  <ellipse cx="320" cy="359" rx="238" ry="13" fill="#059669" opacity=".08"/>
+  <path d="M88 118H232Q232 132 246 132H291V118H539Q539 131 552 131V319Q539 316 539 330H88Z" fill="url(#pcb)" stroke="#34d399" stroke-width="2"/>
+  <path d="M109 165H187V315H109ZM368 165H435V315H368ZM464 165H531V315H464Z" fill="url(#copper)"/>
+  <g fill="#b49649"><rect x="121" y="180" width="43" height="40"/><rect x="121" y="262" width="43" height="40"/><rect x="380" y="180" width="43" height="40"/><rect x="380" y="262" width="43" height="40"/><rect x="476" y="180" width="43" height="40"/><rect x="476" y="262" width="43" height="40"/></g>
+  <g fill="none" stroke="#e4d19a" stroke-width="4"><path d="M144 203V281M145 239H219L243 208M402 203V281M498 203V281M402 239H350L306 205M498 239H456V151H306"/></g>
+  <rect x="239" y="160" width="70" height="67" fill="#c7cba9"/><rect x="246" y="167" width="56" height="53" rx="3" fill="#091d25" stroke="#79b6a2"/>
+  <g fill="#0b252a" stroke="#a6b7a0"><rect x="221" y="245" width="28" height="12"/><rect x="221" y="270" width="28" height="12"/><rect x="280" y="273" width="22" height="34"/><rect x="312" y="283" width="18" height="11"/><rect x="343" y="288" width="14" height="24"/><rect x="319" y="133" width="26" height="11"/></g>
+  <g fill="#6ee7b7" opacity=".7"><circle cx="199" cy="306" r="3"/><circle cx="263" cy="305" r="3"/><circle cx="343" cy="254" r="3"/></g>
+  <text x="147" y="144" text-anchor="middle" fill="#6ee7b7" font-family="ui-monospace,monospace" font-size="10">LD2454</text>
+  <text x="320" y="387" text-anchor="middle" fill="#059669" font-family="ui-monospace,monospace" font-size="12">34 × 15 mm</text>
+</svg>

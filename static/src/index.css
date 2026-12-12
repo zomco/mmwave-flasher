@@ -56,6 +56,19 @@ button, summary { cursor: pointer; }
 .device-image { height: 180px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 15px; color: #64748b; }
 .device-image img { max-height: 160px; width: 100%; object-fit: contain; }
 .device-image small { font-size: 10px; }
+.radar-card { display: flex; flex-direction: column; justify-content: flex-start; }
+.radar-card-tags { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; min-height: 48px; margin-top: 12px; }
+.radar-card-tags .device-badge { margin: 0; }
+.radar-feature-badge { color: #047857; background: #10b98112; }
+.dark .radar-feature-badge { color: #6ee7b7; background: #10b98120; }
+.radar-card-image { position: relative; width: 100%; height: auto; aspect-ratio: 4 / 3; overflow: hidden; flex: none; }
+.radar-card-image img { position: absolute; width: 100%; height: 100%; max-height: none; inset: 0; padding: 12%; object-fit: contain; }
+.radar-card-image small { position: absolute; bottom: 2px; right: 0; font-size: 9px; }
+.radar-spec-scene { color: #059669; }
+.dark .radar-spec-scene { color: #6ee7b7; }
+.radar-spec-scan { animation: radar-spec-scan var(--scan-period) linear infinite; }
+@keyframes radar-spec-scan { from { transform: scale(.02); opacity: .65; } to { transform: scale(1); opacity: .15; } }
+@media (prefers-reduced-motion: reduce) { .radar-spec-scan { animation: none; opacity: .4; } }
 .notice { border: 1px solid #d39c3f44; background: #d39c3f0c; border-radius: 10px; padding: 14px; font-size: 13px; line-height: 1.7; }
 .text-link { color: #0b825c; text-decoration: underline; text-underline-offset: 3px; }
 .dark .text-link { color: #7fe0b9; }

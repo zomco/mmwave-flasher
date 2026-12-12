@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-labelledby="title description">
+  <title id="title">LD2412 · antenna side</title>
+  <desc id="description">Concept based on LD2412 manual PDF pages 7–8: 28 by 11 mm PCB, two offset square patches around central processor, three left and four right solder pads. Not a pinout.</desc>
+  <defs>
+    <linearGradient id="pcb" x2=".8" y2="1"><stop stop-color="#164e49"/><stop offset="1" stop-color="#082f35"/></linearGradient>
+    <linearGradient id="copper" x2="0" y2="1"><stop stop-color="#fde9a2"/><stop offset="1" stop-color="#d6b66a"/></linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#10b981" stroke-opacity=".09"/></pattern>
+  </defs>
+  <rect x="24" y="48" width="592" height="384" rx="24" fill="url(#grid)"/>
+  <ellipse cx="320" cy="353" rx="238" ry="12" fill="#059669" opacity=".08"/>
+  <rect x="82" y="138" width="476" height="187" rx="4" fill="#062b31" opacity=".3"/>
+  <rect x="82" y="130" width="476" height="187" rx="4" fill="url(#pcb)" stroke="#34d399" stroke-width="2"/>
+  <g fill="url(#copper)"><rect x="158" y="206" width="87" height="80"/><rect x="395" y="233" width="85" height="73"/></g>
+  <g fill="none" stroke="#e4d19a" stroke-width="7"><path d="M200 243V153H275L296 172M437 270V302H339V238"/></g>
+  <path d="M195 244V158H275M206 244V167H276M432 273V293H345M443 273V309H331" fill="none" stroke="#b49649" stroke-width="2"/>
+  <rect x="292" y="174" width="76" height="74" fill="#c7cba9"/><rect x="299" y="181" width="62" height="60" rx="3" fill="#091d25"/>
+  <g fill="#091d25" stroke="#c7cba9" stroke-width="4"><circle cx="94" cy="164" r="7"/><circle cx="94" cy="224" r="7"/><circle cx="94" cy="286" r="7"/><circle cx="546" cy="151" r="7"/><circle cx="546" cy="199" r="7"/><circle cx="546" cy="247" r="7"/><circle cx="546" cy="295" r="7"/></g>
+  <g fill="#0b252a" stroke="#a6b7a0"><rect x="373" y="143" width="24" height="12"/><rect x="275" y="273" width="15" height="22"/><rect x="303" y="272" width="22" height="12"/><rect x="367" y="263" width="15" height="22"/></g>
+  <text x="320" y="308" text-anchor="middle" fill="#6ee7b7" font-family="ui-monospace,monospace" font-size="9">HLK-LD2412</text>
+  <text x="320" y="381" text-anchor="middle" fill="#059669" font-family="ui-monospace,monospace" font-size="12">28 × 11 mm</text>
+</svg>
