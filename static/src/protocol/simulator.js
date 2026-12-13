@@ -266,8 +266,8 @@ export class SimulatedDevice {
       limits: { max_payload: 4096, rpc_inflight: 1, max_targets: this.profile === 'multi' ? 3 : 1, event_budget_bps: 8000 },
       identity: {
         device_id: 'sim-local-device',
-        configured_model: this.profile === 'range1d' ? 'range-sim' : 'r60abd1',
-        dimension: this.profile === 'range1d' ? '1D' : '2D',
+        configured_model: ['range1d', 'range-config'].includes(this.profile) ? 'range-sim' : 'r60abd1',
+        dimension: ['range1d', 'range-config'].includes(this.profile) ? '1D' : '2D',
         firmware_version: 'simulation',
       },
       cap_revision: this.capRevision,
@@ -290,8 +290,8 @@ export class SimulatedDevice {
         return this.make(frame, ok({
           device_id: 'sim-local-device',
           boot_id: this.bootId,
-          configured_model: this.profile === 'range1d' ? 'range-sim' : 'r60abd1',
-          dimension: this.profile === 'range1d' ? '1D' : '2D',
+          configured_model: ['range1d', 'range-config'].includes(this.profile) ? 'range-sim' : 'r60abd1',
+          dimension: ['range1d', 'range-config'].includes(this.profile) ? '1D' : '2D',
           firmware_version: 'simulation',
           git_sha: null,
           release_channel: 'development',
@@ -362,7 +362,7 @@ export class SimulatedDevice {
 
   validate(body) {
     if (body.base_revision !== this.revision) return errorBody(ERROR.REVISION_CONFLICT, 'Configuration changed', { current_revision: this.revision });
-    const issues = configIssues(body.changes || {}, this.capabilities);
+    const issues = configIssues(body.changes || {}, this.capabilities, this.config);
     if (issues) return issues;
     return ok({ valid: true, base_revision: this.revision, restart_required: false });
   }
@@ -905,6 +905,12 @@ function sha(bytes) {
 }
 
 function defaultConfig(profile) {
+  if (profile === 'range-config') return {
+    'install.x_cm': 0, 'install.y_cm': 0, 'install.z_cm': 240,
+    'install.yaw_deg': 0, 'install.pitch_deg': 0, 'install.roll_deg': 0,
+    'range.min_cm': 0, 'range.max_cm': 900, 'areas.split_cm': 150,
+    'areas.confirm_s': .4, 'areas.clear_s': 2, 'areas.pass_speed_cm_s': 80,
+  };
   if (profile === 'range1d') return { 'range.window_cm': { min: 0, max: 300 } };
   return {
     'install.x_cm': 0,
@@ -919,6 +925,17 @@ function defaultConfig(profile) {
 }
 
 function defaultCapabilities(profile) {
+  if (profile === 'range-config') return [
+    {kind:'feature',id:'presence',supported:true},
+    {kind:'feature',id:'distance.cm',supported:true},
+    {kind:'feature',id:'position.xy',supported:false},
+    ...r60Fixture.capabilities.filter(item => item.kind === 'config' && item.id.startsWith('install.')).map(item => ({...item})),
+    ...[
+      ['range.min_cm','cm',1000,10],['range.max_cm','cm',1000,10],
+      ['areas.split_cm','cm',800,10],['areas.confirm_s','s',3,.1],
+      ['areas.clear_s','s',15,.1],['areas.pass_speed_cm_s','cm/s',200,5],
+    ].map(([id,unit,maximum,step]) => ({kind:'config',id,type:'number',unit,minimum:0,maximum,step,writable:true,domain:'host',label_key:id,restart_required:false})),
+  ];
   if (profile === 'range1d') {
     return [
       { kind: 'feature', id: 'distance.cm', supported: true, expected_interval_ms: null, stale_after_ms: null },
@@ -947,8 +964,8 @@ function defaultWifiScanItems() {
   ];
 }
 
-function configIssues(changes, capabilities) {
-  const verdict = validateConfigChanges(changes, capabilities);
+function configIssues(changes, capabilities, current) {
+  const verdict = validateConfigChanges(changes, capabilities, current);
   if (!verdict.ok) return errorBody(verdict.code, verdict.message, verdict.details);
   return null;
 }

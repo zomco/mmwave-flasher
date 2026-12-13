@@ -48,13 +48,19 @@ export function validateRequest(code, body) {
   return { ok: true };
 }
 
-export function validateConfigChanges(changes, capabilities = null) {
+export function validateConfigChanges(changes, capabilities = null, current = {}) {
   if (!changes || typeof changes !== 'object' || Array.isArray(changes)) {
     return { ok: false, code: ERROR.INVALID_ARGUMENT, message: 'Bad changes' };
   }
   const keys = Object.keys(changes);
   if (!keys.length || keys.length > 32) {
     return { ok: false, code: ERROR.INVALID_ARGUMENT, message: 'Bad changes' };
+  }
+  const range = { ...current, ...changes };
+  if (('range.min_cm' in changes || 'range.max_cm' in changes) &&
+      Number.isFinite(range['range.min_cm']) && Number.isFinite(range['range.max_cm']) &&
+      range['range.max_cm'] !== 0 && range['range.min_cm'] > range['range.max_cm']) {
+    return { ok: false, code: ERROR.OUT_OF_RANGE, message: 'Range min exceeds max', details: { field: 'range.min_cm' } };
   }
   for (const key of keys) {
     if (key === '__proto__' || key === 'constructor' || key === 'prototype') {

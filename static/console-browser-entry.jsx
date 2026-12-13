@@ -8,7 +8,8 @@ import { SimulatedDevice, observation } from './src/protocol/simulator.js';
 import './src/index.css';
 
 const clock = createClock(5000);
-const device = new SimulatedDevice({ profile: 'r60', clock });
+const profile = new URLSearchParams(location.search).get('profile') === 'range-config' ? 'range-config' : 'r60';
+const device = new SimulatedDevice({ profile, clock });
 const advance = clock.advance.bind(clock);
 clock.advance = (ms) => {
   advance(ms);

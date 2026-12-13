@@ -315,20 +315,25 @@ test('browser page clicks config and shows stale data on the simulated console',
       return 'filled';
     })()`);
     await click(socket, '提交配网');
-    const accepted = await waitForText(socket, { timeoutMs: 3000, commandTimeoutMs: 1000, match: '已受理' });
+    const accepted = await waitForText(socket, { timeoutMs: 3000, commandTimeoutMs: 1000, match: '配网中' });
     assert.doesNotMatch(accepted, /已联网/);
     assert.equal(await evaluate(socket, `[...document.querySelectorAll('button')].find(b=>b.textContent==='配网中…')?.disabled`),true);
-    await click(socket, '查询原任务');
-    const queried = await waitForText(socket, { timeoutMs: 3000, commandTimeoutMs: 1000, match: '已受理' });
-    assert.match(queried, /已受理|处理中/);
+    assert.doesNotMatch(accepted, /查询原任务|follow_stopped/);
+    for (let second = 0; second < 8; second++) {
+      await evaluate(socket, 'window.__mwcp.clock.advance(1000)');
+      const waiting = await evaluate(socket, 'document.body.innerText');
+      assert.doesNotMatch(waiting, /follow_stopped|结果待确认|查询原任务/);
+    }
     await evaluate(socket, `(() => {
       const job = [...window.__mwcp.device.activeJobs.values()].find(j=>j.action_id==='wifi.provision');
       job.state = 'succeeded';
       window.__mwcp.device.wifi = { state: 'connected', ssid: 'Lab', ip: '192.168.1.50', rssi_dbm: -40, last_error: null, mac_address:'00:11:22:33:44:55', band:'2.4 GHz', channel:6 };
+      window.__mwcp.clock.advance(1000);
       return 'ready';
     })()`);
     const wifiLink = await waitForText(socket, { timeoutMs: 4000, commandTimeoutMs: 1000, match: '192.168.1.50' });
     assert.match(wifiLink, /已联网/);
+    assert.match(wifiLink, /配网成功/);
     assert.match(wifiLink, /00:11:22:33:44:55/);
     assert.doesNotMatch(wifiLink, /工作频段|信道|2\.4 GHz/);
     await screenshot(socket, 'network-connected-desktop');
@@ -397,6 +402,40 @@ test('browser page clicks config and shows stale data on the simulated console',
     assert.equal(await evaluate(socket, `window.__mwcp.session.save.message`), 'read_disconnected');
     const kind = await evaluate(socket, `window.__mwcp.simulation === true && window.__mwcp.session.mode`);
     assert.equal(kind, 'simulation');
+    // A new simulated firmware advertises the 1D numeric config surface.
+    // Exercise the rendered controls and normal commit/readback path.
+    await socket.send('Page.navigate', {url:`http://127.0.0.1:${server.port}/console-browser.html?profile=range-config`});
+    await waitForText(socket, {timeoutMs:5000,commandTimeoutMs:1000,match:'连接设备'});
+    await click(socket, '连接设备');
+    await waitForText(socket, {timeoutMs:5000,commandTimeoutMs:1000,match:'模拟模式'});
+    await click(socket, '配置');
+    await waitForText(socket, {timeoutMs:3000,commandTimeoutMs:1000,match:'1D 雷达只测量距离'});
+    await click(socket, '边界过滤');
+    await waitForText(socket, {timeoutMs:3000,commandTimeoutMs:1000,match:'最大距离'});
+    assert.equal(await evaluate(socket, `!!document.querySelector('[data-testid="range-config"]')`), true);
+    assert.equal(await evaluate(socket, `!!document.querySelector('[data-testid="radar-scene"]')`), false);
+    await evaluate(socket, `(() => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+      for (const [key,value] of [['range.min_cm','100'],['range.max_cm','800']]) {
+        const input = document.querySelector('[data-config-key="'+key+'"]');
+        set.call(input,value); input.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+    })()`);
+    await screenshot(socket, 'range-config-window');
+    await click(socket, '区域占用');
+    await waitForText(socket, {timeoutMs:3000,commandTimeoutMs:1000,match:'近远分界距离'});
+    assert.doesNotMatch(await evaluate(socket, `document.querySelector('[role="tabpanel"]').textContent`), /添加顶点|添加区域|多边形/);
+    await evaluate(socket, `(() => {
+      const input = document.querySelector('[data-config-key="areas.split_cm"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'300');
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    })()`);
+    await screenshot(socket, 'range-config-bands');
+    await evaluate(socket, `window.__mwcp.session.commitDraft()`);
+    await waitForText(socket, {timeoutMs:4000,commandTimeoutMs:1000,match:'已保存并读回'});
+    assert.equal(await evaluate(socket, `window.__mwcp.device.config['range.min_cm']`),100);
+    assert.equal(await evaluate(socket, `window.__mwcp.device.config['areas.split_cm']`),300);
+    await click(socket, '断开');
   } finally {
     socket?.close();
     if (browser) await browser.close();

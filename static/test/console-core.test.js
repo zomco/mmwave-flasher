@@ -195,6 +195,33 @@ function swallowNextCommit(session, device) {
   };
 }
 
+test('1D installation, distance gate and bands commit and read back without polygons', async () => {
+  const box = await online('range-config');
+  const { session, device } = box;
+  assert.equal(session.identity.dimension, '1D');
+  assert.equal(session.supports('position.xy'), false);
+  assert.equal(session.supports('areas.definitions'), false);
+  session.editDraft('range.min_cm', 100);
+  session.editDraft('range.max_cm', 800);
+  session.editDraft('areas.split_cm', 300);
+  session.editDraft('install.yaw_deg', 45);
+  assert.equal((await session.commitDraft()).ok, true);
+  assert.equal(device.config['range.min_cm'], 100);
+  assert.equal(session.draft['areas.split_cm'], 300);
+  session.editDraft('range.min_cm', 900);
+  const rejected = await session.validateDraft();
+  assert.equal(rejected.ok, false);
+  assert.ok(session.fieldErrors['range.min_cm']);
+  assert.equal(device.config['range.min_cm'], 100);
+  session.editDraft('range.max_cm', 0);
+  assert.equal((await session.commitDraft()).ok, true);
+  assert.equal(device.config['range.max_cm'], 0);
+  session.editDraft('areas.confirm_s', .55);
+  assert.equal((await session.validateDraft()).ok, false);
+  assert.equal(device.config['areas.confirm_s'], .4);
+  await session.stop();
+});
+
 test('C1 connect handshake reads identity and does not guess the radar', async () => {
   const box = await online();
   const snap = box.session.snapshot();
@@ -480,7 +507,8 @@ test('wifi status, accepted provisioning and unknown timeout stay distinct', asy
   const job = [...box.device.activeJobs.values()][0];
   job.state = 'succeeded';
   box.device.wifi = { state: 'connected', ssid: 'Lab', ip: '192.168.1.50', rssi_dbm: -40, last_error: null };
-  await new Promise((resolve) => setTimeout(resolve, 1200));
+  box.clock.advance(1000);
+  await micro();
   assert.equal(box.session.wifiTask.phase, 'succeeded');
   assert.equal(box.session.wifi.state, 'connected');
   assert.equal(box.session.wifi.ip, '192.168.1.50');
@@ -489,7 +517,7 @@ test('wifi status, accepted provisioning and unknown timeout stay distinct', asy
   assert.equal(box.session.wifi.current, false);
 });
 
-test('a lost provisioning response stays unknown and is not sent again', async () => {
+test('a lost provisioning response is followed automatically and is not sent again', async () => {
   const box = await online();
   const original = box.device.dispatch.bind(box.device);
   let writes = 0;
@@ -501,8 +529,8 @@ test('a lost provisioning response stays unknown and is not sent again', async (
     return original(frame, now);
   };
   const lost = await box.session.provisionWifi({ ssid: 'Lab', password: 'lab-pass-1' });
-  assert.equal(lost.unknown, true);
-  assert.equal(box.session.wifiTask.phase, 'unknown');
+  assert.equal(lost.following, true);
+  assert.equal(box.session.wifiTask.phase, 'accepted');
   const again = await box.session.provisionWifi({ ssid: 'Lab', password: 'lab-pass-1' });
   assert.equal(again.reason, 'provision_busy');
   assert.equal(writes, 1);
@@ -528,14 +556,125 @@ test('a dropped provision reply is recovered by its original op id', async () =>
   await new Promise((resolve) => setTimeout(resolve, 20));
   box.clock.advance(2100);
   const lost = await pending;
-  assert.equal(lost.unknown, true);
+  assert.equal(lost.following, true);
   assert.equal(box.session.wifiTask.jobId, null);
-  const found = await box.session.queryWifiTask();
-  assert.equal(found.found, true);
+  box.clock.advance(1000);
+  await micro();
   assert.equal(provisions, 1);
   assert.equal(jobs >= 1, true);
   assert.equal(Boolean(box.session.wifiTask.jobId), true);
   assert.notEqual(box.session.wifiTask.phase, 'succeeded');
+});
+
+for (const outcome of ['succeeded', 'failed']) {
+  test(`provisioning automatically reports ${outcome} after more than four polls`, async () => {
+    const box = await online();
+    const original = box.device.dispatch.bind(box.device);
+    let writes = 0, reads = 0;
+    box.device.dispatch = (frame, now) => {
+      if (frame.code === CODE.WIFI_PROVISION) writes++;
+      if (frame.code === CODE.JOB_GET) reads++;
+      return original(frame, now);
+    };
+    await box.session.provisionWifi({ ssid: 'Lab', auth: 'open', password: '' });
+    const job = [...box.device.activeJobs.values()].find(j => j.action_id === 'wifi.provision');
+    for (let second = 0; second < 8; second++) {
+      box.clock.advance(1000);
+      await micro();
+      assert.equal(box.session.wifiTask.phase, 'accepted');
+    }
+    assert.ok(reads >= 8);
+    assert.equal((await box.session.provisionWifi({ ssid: 'Other', auth: 'open', password: '' })).reason, 'provision_busy');
+    job.state = outcome;
+    job.error = outcome === 'failed' ? { code: 'VERIFY_FAILED', message: 'Connection verification failed' } : null;
+    box.device.wifi = outcome === 'succeeded'
+      ? { state: 'connected', ssid: 'Lab', ip: '192.168.1.50', rssi_dbm: -40, last_error: null }
+      : { state: 'disconnected', ssid: null, ip: null, rssi_dbm: null, last_error: 'VERIFY_FAILED' };
+    box.clock.advance(1000);
+    await micro();
+    assert.equal(box.session.wifiTask.phase, outcome);
+    assert.equal(box.session.wifiTask.reason, outcome === 'failed' ? 'VERIFY_FAILED' : null);
+    assert.equal(box.session.wifi.state, outcome === 'succeeded' ? 'connected' : 'disconnected');
+    assert.equal(writes, 1);
+    assert.equal(box.session.wifiTimer, null);
+    await box.session.stop();
+  });
+}
+
+test('automatic provisioning follow is time bounded and never infers success from an old network', async () => {
+  const box = await online();
+  await box.session.provisionWifi({ ssid: 'Lab', auth: 'open', password: '' });
+  box.device.wifi = { state: 'connected', ssid: 'OldNetwork', ip: '192.168.1.20', rssi_dbm: -40, last_error: null };
+  for (let second = 0; second < 76; second++) {
+    if (second % 5 === 0) await box.session.client.ping();
+    box.clock.advance(1000);
+    await micro();
+  }
+  assert.equal(box.session.wifiTask.phase, 'unknown');
+  assert.equal(box.session.wifiTask.reason, 'follow_timeout');
+  assert.equal(box.session.wifiTimer, null);
+  assert.equal((await box.session.provisionWifi({ ssid: 'Lab', auth: 'open', password: '' })).reason, 'provision_busy');
+  await box.session.stop();
+});
+
+test('temporary job read failure is retried automatically without another provision write', async () => {
+  const box = await online();
+  const original = box.device.dispatch.bind(box.device);
+  let reads = 0, writes = 0;
+  box.device.dispatch = (frame, now) => {
+    if (frame.code === CODE.WIFI_PROVISION) writes++;
+    if (frame.code === CODE.JOB_GET && ++reads === 1) throw new Error('temporary read failure');
+    return original(frame, now);
+  };
+  await box.session.provisionWifi({ ssid: 'Lab', auth: 'open', password: '' });
+  box.clock.advance(1000);
+  await micro();
+  assert.equal(box.session.wifiTask.phase, 'accepted');
+  box.clock.advance(1000);
+  await micro();
+  assert.equal(reads, 2);
+  assert.ok(box.session.wifiTask.jobId);
+  assert.equal(writes, 1);
+  await box.session.stop();
+});
+
+test('old automatic provision timer cannot query a new connection', async () => {
+  const box = await online();
+  await box.session.provisionWifi({ ssid: 'Lab', auth: 'open', password: '' });
+  await box.session.stop();
+  await box.session.attach(box.transport, { mode: 'simulation' });
+  let reads = 0;
+  const original = box.device.dispatch.bind(box.device);
+  box.device.dispatch = (frame, now) => {
+    if (frame.code === CODE.JOB_GET) reads++;
+    return original(frame, now);
+  };
+  box.clock.advance(2000);
+  await micro();
+  assert.equal(reads, 0);
+  assert.equal(box.session.wifiTask, null);
+  await box.session.stop();
+});
+
+test('a heartbeat winning the RPC slot does not stop automatic provisioning follow', async () => {
+  const box = await online();
+  await box.session.provisionWifi({ ssid: 'Lab', auth: 'open', password: '' });
+  const request = box.session.client.request.bind(box.session.client);
+  let reads = 0;
+  box.session.client.request = (code, ...args) => {
+    if (code === CODE.JOB_GET && ++reads === 1) {
+      return Promise.reject(Object.assign(new Error('rpc_inflight'), { code: 'rpc_inflight', sent: false }));
+    }
+    return request(code, ...args);
+  };
+  box.clock.advance(1000);
+  await micro();
+  assert.equal(box.session.wifiTask.phase, 'accepted');
+  assert.notEqual(box.session.wifiTimer, null);
+  box.clock.advance(1000);
+  await micro();
+  assert.equal(reads, 2);
+  await box.session.stop();
 });
 
 test('a busy status read does not turn provisioning into an unknown lock', async () => {

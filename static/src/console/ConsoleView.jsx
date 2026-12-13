@@ -421,6 +421,7 @@ function Wifi({ t, u, session, snap }) {
     if (result.reason === 'rpc_inflight') setNotice(t.wifiRpcBusy);
     else if (result.reason === 'provision_busy') setNotice(t.wifiBusy);
     else if (result.reason === 'pending_save') setNotice(t.unknownSave);
+    else if (result.following) return;
     else if (result.unknown) setNotice(t.wifiUnknown);
     else if (!result.ok) setNotice(t.wifiFailed + (result.reason ? ' · '+(u.wifiErrors[result.reason] || result.reason) : ''));
   };
@@ -450,7 +451,7 @@ function Wifi({ t, u, session, snap }) {
     {notice && <p className="notice mt-3" role="status">{notice}</p>}
     <div className="mt-3 flex flex-wrap gap-2">
       <button className="secondary-button" disabled={scanUnsupported || scanning || locked} onClick={search}>{scanning ? u.scanning : u.scan}</button>
-      {task && (task.opId || task.jobId) && task.phase !== 'succeeded' && task.phase !== 'failed' && <button className="secondary-button" disabled={querying} onClick={query}>{t.wifiQuery}</button>}
+      {task && (task.opId || task.jobId) && task.phase === 'unknown' && <button className="secondary-button" disabled={querying} onClick={query}>{t.wifiQuery}</button>}
     </div>
     {scanUnsupported && <div className="notice mt-3" role="status"><p>{u.scanUnsupported}</p><p className="mt-2 text-xs leading-5">{u.scanFirmwareHint}</p><p className="mt-2 text-xs leading-5">{u.scanPortalHint}</p></div>}
     {!scanUnsupported && scan?.phase === 'failed' && <p className="muted mt-2 text-sm" role="status">{u.scanFailed}</p>}

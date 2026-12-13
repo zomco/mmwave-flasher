@@ -45,6 +45,8 @@ test('production app connects, saves, and keeps one port owner', async () => {
     const page = await waitPage(debugPort, 5000);
     socket = connectCdp(page.webSocketDebuggerUrl, { openTimeoutMs: 3000, commandTimeoutMs: 1000 });
     await socket.send('Runtime.enable');
+    // Keep animation assertions independent of the host accessibility setting.
+    await socket.send('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
     await socket.send('Emulation.setDeviceMetricsOverride', {
       width: 390,
       height: 844,
@@ -173,7 +175,7 @@ test('production app connects, saves, and keeps one port owner', async () => {
     await screenshotDiy(socket, 'radar-cone-desktop');
     await socket.send('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'reduce'}]});
     assert.equal(await evaluate(socket, `getComputedStyle(document.querySelector('.radar-spec-scan')).animationName`),'none');
-    await socket.send('Emulation.setEmulatedMedia', {features:[]});
+    await socket.send('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
     await clickExact(socket,'全部');
     await click(socket,'R60ABD1');
     await click(socket, '继续');

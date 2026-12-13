@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import RadarScene from './RadarScene.jsx';
 import InstallationScene from './InstallationScene.jsx';
+import RangeConfig from './RangeConfig.jsx';
 
 const fields = [
   ['install.x_cm', 'cm', -2000, 2000, 1], ['install.y_cm', 'cm', -2000, 2000, 1],
@@ -28,10 +29,12 @@ export default function ConfigPanels({ t, u, session, snap, locked, onLive }) {
   const draft = snap.draft || {};
   const edit = (key, value) => session.editDraft(key, value);
   const writable = (key) => session.supports(key) && session.feature(key)?.writable === true;
+  const radial = writable('range.min_cm') && writable('range.max_cm');
+  const bands = writable('areas.split_cm');
   const panels = [
     fields.some(([key]) => writable(key)) && 'pose',
-    (writable('geometry.boundary_cm') || writable('range.window_cm')) && 'boundary',
-    writable('areas.definitions') && 'areas',
+    (writable('geometry.boundary_cm') || writable('range.window_cm') || radial) && 'boundary',
+    (writable('areas.definitions') || bands) && 'areas',
   ].filter(Boolean);
   const panel = panels.includes(selectedPanel) ? selectedPanel : panels[0];
   if (!panels.length) return <div className="soft-surface p-5" data-testid="config-unavailable">
@@ -55,19 +58,21 @@ export default function ConfigPanels({ t, u, session, snap, locked, onLive }) {
         {writable(editKey) && <RadarScene key={snap.generation+':'+panel+':'+selectedSlot} config={draft} u={u} preview={Object.keys(session.localChanges()).length>0} locked={locked} editable={{kind:panel==='boundary'?'boundary':'area',slot:selectedSlot}} onPolygonChange={points=>panel==='boundary'?edit(editKey,points):updateArea(selectedSlot,{points_cm:points})}/>}
       </>}
       <fieldset disabled={locked} className="min-w-0 space-y-4 disabled:opacity-60">
-        <legend className="mb-2 font-semibold">{u[panel]}</legend><p className="muted text-sm">{u[panel+'Hint']}</p>
+        <legend className="mb-2 font-semibold">{u[panel]}</legend><p className="muted text-sm">{radial ? (panel === 'pose' ? u.rangePoseHint : '') : u[panel+'Hint']}</p>
+        {((panel === 'boundary' && radial) || (panel === 'areas' && bands)) &&
+          <RangeConfig u={u} draft={draft} panel={panel} edit={edit} feature={key=>session.feature(key)} writable={writable} errors={snap.fieldErrors}/>}
         {panel === 'pose' && <>
           {!fields.some(([key]) => writable(key)) && <p className="muted text-sm">{u.unsupported}</p>}
           <details className="soft-surface p-4"><summary className="cursor-pointer text-sm font-semibold">{u.precise}</summary><div className="mt-4 grid grid-cols-2 gap-3">{fields.map(([key, unit, min, max, step], i) => writable(key) && <label key={key} className="text-sm font-semibold">{u.positions[i]} ({t.units[unit]})<input className="field mt-2" type="number" min={min} max={max} step={step} aria-invalid={!!snap.fieldErrors[key]} value={draft[key] ?? ''} onChange={(e) => edit(key,valueOf(e.target.value))}/>{snap.fieldErrors[key] && <span role="alert" className="text-xs text-red-600">{snap.fieldErrors[key]}</span>}</label>)}</div></details>
           {writable('install.yaw_deg') && <label className="block text-sm">{u.positions[3]} · {draft['install.yaw_deg'] ?? 0}°<input className="mt-3 w-full accent-emerald-600" type="range" min="-180" max="180" step="1" value={draft['install.yaw_deg'] ?? 0} onChange={(e) => edit('install.yaw_deg',Number(e.target.value))}/></label>}
         </>}
-        {panel === 'boundary' && <>
+        {panel === 'boundary' && !radial && <>
           {writable('geometry.boundary_cm') ? <>
             {draft['geometry.boundary_cm'] == null ? <><p className="muted text-sm">{u.noBoundary}</p><button className="secondary-button" onClick={() => edit('geometry.boundary_cm',rectangle())}>{u.addBoundary}</button></> : <><PolygonEditor u={u} value={draft['geometry.boundary_cm']} onChange={(v) => edit('geometry.boundary_cm',v)} max={session.feature('geometry.boundary_cm')?.max_items ?? 64}/><button className="secondary-button" onClick={() => edit('geometry.boundary_cm',null)}>{u.clearBoundary}</button></>}
           </> : <p className="muted text-sm">{u.unsupported}</p>}
           {writable('range.window_cm') && <div className="grid grid-cols-2 gap-3">{['min','max'].map((key) => <label key={key}>{t.range} · {key}<input className="field mt-2" type="number" value={draft['range.window_cm']?.[key] ?? ''} onChange={(e) => edit('range.window_cm',{...draft['range.window_cm'],[key]:valueOf(e.target.value)})}/></label>)}</div>}
         </>}
-        {panel === 'areas' && (writable('areas.definitions') ? <>
+        {panel === 'areas' && !bands && (writable('areas.definitions') ? <>
           {!areas.length && <p className="muted text-sm">{u.noAreas}</p>}
           {areas.filter(a=>a.slot===selectedSlot).map((a) => <div className="soft-surface space-y-3 p-4" key={a.slot}>
             <label className="check-row"><input type="checkbox" checked={a.enabled} onChange={(e) => updateArea(a.slot,{enabled:e.target.checked})}/>{u.area} {a.slot+1} · {u.enabled}</label>

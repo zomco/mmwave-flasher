@@ -12,6 +12,9 @@ const HELLO_WAIT_MS = 8000;
 const RECORD_MAX = 240;
 const LOG_MAX = 80;
 const ATTEMPT_MAX = 8;
+// Firmware allows 60 seconds for provisioning. Leave time for the final
+// JOB_GET and network readback, even when a response or heartbeat takes a slot.
+const WIFI_FOLLOW_MS = 75000;
 
 export function supportReport(serial, isSecureContext) {
   if (!isSecureContext) return { ok: false, reason: 'insecure_context' };
@@ -814,7 +817,7 @@ export class ConsoleSession {
     const baseRevision = options.baseRevision != null ? options.baseRevision : this.configRevision;
     try {
       const changes = clone(this.localChanges());
-      const local = validateConfigChanges(changes, this.capabilities);
+      const local = validateConfigChanges(changes, this.capabilities, this.draft);
       if (!this.ownsFlow(id)) return { ok: false, reason: 'stale_generation', state: this.save };
       if (!local.ok) {
         const field = local.details && local.details.field;
@@ -1119,7 +1122,7 @@ export class ConsoleSession {
   }
 
   clearWifiTimer() {
-    if (this.wifiTimer) clearTimeout(this.wifiTimer);
+    if (this.wifiTimer != null) this.clock.clearTimeout(this.wifiTimer);
     this.wifiTimer = null;
   }
 
@@ -1157,22 +1160,29 @@ export class ConsoleSession {
     const task = this.wifiTask;
     if (!task || task.phase === 'succeeded' || task.phase === 'failed' || task.phase === 'querying') return;
     if (!task.jobId && !task.opId) return;
-    if ((task.polls || 0) >= 4) {
-      this.wifiTask = Object.assign({}, task, { phase: 'unknown', reason: 'follow_stopped' });
+    if (!this.wifiOwned(this.generation, task.bootId)) {
+      this.wifiTask = { ...task, phase: 'unknown', reason: 'session_changed' };
+      this.emit();
+      return;
+    }
+    if (this.now() >= task.followUntil) {
+      this.wifiTask = Object.assign({}, task, { phase: 'unknown', reason: 'follow_timeout' });
       this.emit();
       return;
     }
     const generation = this.generation;
     const bootId = task.bootId;
-    this.wifiTimer = setTimeout(() => {
+    this.wifiTimer = this.clock.setTimeout(() => {
       this.wifiTimer = null;
-      this.followWifi(generation, bootId).catch(() => {});
+      if (this.generation === generation && this.wifiTask?.opId === task.opId) {
+        this.followWifi(generation, bootId).catch(() => {});
+      }
     }, 1000);
   }
 
   async followWifi(generation, bootId) {
     const task = this.wifiTask;
-    if (!task || task.bootId !== bootId) return { ok: false, reason: 'not_current' };
+    if (!task || task.bootId !== bootId || this.generation !== generation) return { ok: false, reason: 'not_current' };
     if (!this.wifiOwned(generation, bootId)) {
       this.clearWifiTimer();
       this.wifiTask = Object.assign({}, task, { phase: 'unknown', reason: 'session_changed' });
@@ -1191,8 +1201,9 @@ export class ConsoleSession {
       const frame = await this.ownedRequest(owner, CODE.JOB_GET, selector);
       if (!this.wifiOwned(generation, bootId) || !this.wifiTask || this.wifiTask.opId !== task.opId) return { ok: false, reason: 'session_changed' };
       if (!frame || !frame.json || frame.json.ok !== true) {
-        this.wifiTask = Object.assign({}, this.wifiTask, { phase: 'unknown', reason: 'job_get_failed' });
+        this.wifiTask = Object.assign({}, this.wifiTask, { phase: 'accepted', reason: 'checking_result' });
         this.scheduleWifiFollow();
+        this.emit();
         return { ok: false, reason: 'job_get_failed' };
       }
       const job = frame.json.result || {};
@@ -1200,24 +1211,29 @@ export class ConsoleSession {
       const sameJob = !task.jobId || job.job_id === task.jobId;
       const sameAction = !job.action_id || job.action_id === 'wifi.provision' || job.action_id === 'unknown';
       if (!job.job_id || job.state === 'unknown' || !sameOp || !sameJob || !sameAction) {
-        this.wifiTask = Object.assign({}, task, { phase: 'unknown', reason: 'job_not_found', polls: this.wifiTask.polls });
+        this.wifiTask = Object.assign({}, this.wifiTask, { phase: 'accepted', reason: 'checking_result' });
+        this.scheduleWifiFollow();
         this.emit();
         return { ok: true, found: false };
       }
       this.jobs = mergeJob(this.jobs, Object.assign({}, job, { verified: job.state === 'succeeded' }));
       const terminal = job.state === 'succeeded' || job.state === 'failed';
-      this.wifiTask = { opId: job.op_id || task.opId, jobId: job.job_id, phase: terminal ? job.state : 'accepted', bootId, polls: this.wifiTask.polls, reason: job.error?.code || job.error?.message || null };
+      this.wifiTask = { ...this.wifiTask, opId: job.op_id || task.opId, jobId: job.job_id, phase: terminal ? job.state : 'accepted', bootId, reason: job.error?.code || job.error?.message || null };
       if (terminal) {
         this.clearWifiTimer();
+        this.emit();
         await this.refreshWifi();
       } else this.scheduleWifiFollow();
       this.emit();
       return { ok: true, found: true, state: job.state };
     } catch (error) {
-      if (error && error.sent === false) return { ok: false, reason: 'session_changed', sent: false };
-      if (this.wifiTask && this.wifiTask.opId === task.opId && this.wifiOwned(generation, bootId)) {
-        this.wifiTask = Object.assign({}, this.wifiTask, { phase: 'unknown', reason: 'job_get_failed' });
+      if (this.wifiTask && this.wifiTask.opId === task.opId && this.wifiOwned(generation, bootId) && !['succeeded', 'failed'].includes(this.wifiTask.phase)) {
+        this.wifiTask = Object.assign({}, this.wifiTask, { phase: 'accepted', reason: 'checking_result' });
         this.scheduleWifiFollow();
+        this.emit();
+      } else if (this.generation === generation && this.wifiTask?.opId === task.opId && !['succeeded', 'failed'].includes(this.wifiTask.phase)) {
+        this.clearWifiTimer();
+        this.wifiTask = { ...this.wifiTask, phase: 'unknown', reason: 'session_changed' };
         this.emit();
       }
       return { ok: false, reason: 'job_get_failed' };
@@ -1229,7 +1245,7 @@ export class ConsoleSession {
     if (!task || (!task.jobId && !task.opId)) return Promise.resolve({ ok: false, reason: 'nothing_to_query' });
     if (task.phase === 'querying') return Promise.resolve({ ok: false, reason: 'provision_busy' });
     this.clearWifiTimer();
-    this.wifiTask = Object.assign({}, task, { polls: 0, reason: null });
+    this.wifiTask = Object.assign({}, task, { polls: 0, reason: null, followUntil: this.now() + WIFI_FOLLOW_MS });
     return this.followWifi(this.generation, task.bootId);
   }
 
@@ -1348,7 +1364,7 @@ export class ConsoleSession {
     const opId = newOpId();
     const generation = this.generation;
     const bootId = this.client.bootId;
-    this.wifiTask = { opId, jobId: null, phase: 'submitting', bootId, polls: 0, sent: false };
+    this.wifiTask = { opId, jobId: null, phase: 'submitting', bootId, polls: 0, sent: false, followUntil: this.now() + WIFI_FOLLOW_MS };
     this.emit();
     const owner = { client: this.client, generation, bootId };
     try {
@@ -1384,9 +1400,12 @@ export class ConsoleSession {
         this.emit();
         return { ok: false, reason: message === 'rpc_inflight' ? 'rpc_inflight' : 'offline' };
       }
-      this.wifiTask = Object.assign({}, this.wifiTask, { phase: 'unknown', reason: 'acceptance_unknown' });
+      // The write may have reached the device. Recover by op_id using reads;
+      // never replay WIFI_PROVISION with credentials.
+      this.wifiTask = { ...this.wifiTask, phase: 'accepted', reason: 'checking_result' };
+      this.scheduleWifiFollow();
       this.emit();
-      return { ok: false, unknown: true, reason: 'acceptance_unknown' };
+      return { ok: false, following: true, reason: 'checking_result' };
     }
   }
 
