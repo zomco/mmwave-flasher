@@ -82,11 +82,18 @@ test('production app connects, saves, and keeps one port owner', async () => {
     await evaluate(socket, 'window.__releaseChooser()');
     await waitForText(socket, { timeoutMs: 3000, commandTimeoutMs: 1000, match: '已取消选择端口' });
     assert.equal(await evaluate(socket, `!!document.querySelector('#console [data-testid="connection-prompt"]')`), true);
+    const cancelState = await evaluate(socket, `(() => {
+      const consoleEl = document.querySelector('#console');
+      const hasMwcp = Boolean(consoleEl && consoleEl.textContent.includes('MWCP 1.0'));
+      const hasDisconnect = [...document.querySelectorAll('#console button')].some((item) => item.textContent.trim() === '断开');
+      return { hasMwcp, hasDisconnect };
+    })()`);
+    assert.equal(cancelState.hasMwcp, false);
+    assert.equal(cancelState.hasDisconnect, false);
     assert.equal(await evaluate(socket, 'window.__mwcp.port.openCalls'), 0);
     await evaluate(socket, `window.__mwcp.serial.mode = 'ok'; window.__mwcp.serial.beforeGrant = null`);
     await clickExact(socket, '连接设备');
-    await waitForText(socket, { timeoutMs: 8000, commandTimeoutMs: 1000, match: 'MWCP 1.0' });
-    assert.equal(await evaluate(socket, `document.querySelector('#console [role="tab"][aria-selected="true"]').textContent`), '实时');
+    await waitConsoleLiveReady(socket, 8000);
     await clickExact(socket, '断开');
     await waitConsole(socket, '连接设备');
     await click(socket, 'R60ABD1');
@@ -192,7 +199,7 @@ test('production app connects, saves, and keeps one port owner', async () => {
     assert.equal(await evaluate(socket, 'window.__mwcp.port.openCalls'), opensBefore, 'navigation must not open a device');
 
     await clickExact(socket, '连接设备');
-    const connected = await waitForText(socket, { timeoutMs: 8000, commandTimeoutMs: 1000, match: 'MWCP 1.0' });
+    const connected = await waitConsoleLiveReady(socket, 8000);
     assert.match(connected, /R60ABD1/);
     assert.match(connected, /关闭安装窗口不等于端口已经释放/);
     const held = await flashState(socket);
@@ -209,6 +216,45 @@ test('production app connects, saves, and keeps one port owner', async () => {
     })()`);
     assert.equal(sample, 'sent');
     await waitForText(socket, { timeoutMs: 3000, commandTimeoutMs: 1000, match: '报告有人' });
+
+    // Once connected, ordinary telemetry must not pull the user back to Live after a manual tab switch.
+    await clickExact(socket, '诊断');
+    assert.equal(await evaluate(socket, `(() => {
+      const tab = document.querySelector('#console [role="tab"][aria-selected="true"]');
+      return tab ? tab.textContent.trim() : '';
+    })()`), '诊断');
+    assert.equal(await evaluate(socket, `!!document.querySelector('#console [data-testid="observation-recording"]')`), true);
+    await evaluate(socket, `(() => {
+      const now = Date.now();
+      const body = window.__mwcp.observation('empty');
+      body.source_seq = 41;
+      body.presence.sample_ms = now;
+      body.targets_ms = now;
+      body.sent_ms = now;
+      window.__mwcp.device.emitTelemetry(body);
+    })()`);
+    await waitConsolePresence(socket, '报告无人', 3000);
+    const afterEmptyState = await evaluate(socket, `(() => ({
+      selectedTab: document.querySelector('#console [role="tab"][aria-selected="true"]')?.textContent?.trim() || '',
+      hasDiagRecording: Boolean(document.querySelector('#console [data-testid="observation-recording"]')),
+      hasLiveMetrics: Boolean(document.querySelector('#console [role="tabpanel"] [data-testid="live-metrics"]')),
+    }))()`);
+    assert.equal(afterEmptyState.selectedTab, '诊断');
+    assert.equal(afterEmptyState.hasDiagRecording, true);
+    assert.equal(afterEmptyState.hasLiveMetrics, false);
+    await evaluate(socket, `(() => {
+      const now = Date.now();
+      const body = window.__mwcp.observation('zero');
+      body.source_seq = 42;
+      body.presence.sample_ms = now;
+      body.targets_ms = now;
+      body.sent_ms = now;
+      body.targets[0].position_ms = now;
+      window.__mwcp.device.emitTelemetry(body);
+    })()`);
+    await waitConsolePresence(socket, '报告有人', 3000);
+    assert.equal(await evaluate(socket, `document.querySelector('#console [role="tab"][aria-selected="true"]')?.textContent?.trim()`), '诊断');
+    assert.equal(await evaluate(socket, `Boolean(document.querySelector('#console [data-testid="observation-recording"]'))`), true);
 
     await clickExact(socket, '配置');
     await setField(socket, 'X 位置 (', '31');
@@ -240,7 +286,7 @@ test('production app connects, saves, and keeps one port owner', async () => {
 
     await evaluate(socket, `window.__mwcp.device.bumpExternal('install.y_cm', 88)`);
     await clickExact(socket, '连接设备');
-    await waitForText(socket, { timeoutMs: 8000, commandTimeoutMs: 1000, match: 'MWCP 1.0' });
+    await waitConsoleLiveReady(socket, 8000);
     await clickExact(socket, '配置');
     let adopted = await readFields(socket);
     for (let i = 0; i < 30 && adopted.y !== '88'; i++) {
@@ -256,7 +302,7 @@ test('production app connects, saves, and keeps one port owner', async () => {
     await waitConsole(socket, '连接设备');
     await evaluate(socket, `window.__mwcp.device.bumpExternal('install.y_cm', 77)`);
     await clickExact(socket, '连接设备');
-    await waitForText(socket, { timeoutMs: 8000, commandTimeoutMs: 1000, match: 'MWCP 1.0' });
+    await waitConsoleLiveReady(socket, 8000);
     await clickExact(socket, '配置');
     await waitForText(socket, { timeoutMs: 3000, commandTimeoutMs: 1000, match: '设备配置已被其他入口修改' });
     const kept = await readFields(socket);
@@ -375,6 +421,59 @@ async function waitConsole(cdp, label, timeoutMs = 8000) {
     await new Promise((resolve) => setTimeout(resolve, 30));
   }
   throw new Error(`console button not ready ${label} ${last}`);
+}
+
+async function waitConsoleLiveReady(cdp, timeoutMs = 8000) {
+  const deadline = Date.now() + timeoutMs;
+  let last = null;
+  while (Date.now() < deadline) {
+    last = await evaluate(cdp, `(() => {
+      const consoleEl = document.querySelector('#console');
+      const selectedTab = document.querySelector('#console [role="tab"][aria-selected="true"]')?.textContent?.trim() || 'none';
+      const hasPrompt = Boolean(document.querySelector('#console [data-testid="connection-prompt"]'));
+      const hasLiveMetrics = Boolean(document.querySelector('#console [role="tabpanel"] [data-testid="live-metrics"]'));
+      const controllerReady = document.querySelector('#console [data-layer="controller"]')?.getAttribute('data-good') === 'true';
+      const text = consoleEl ? consoleEl.textContent : '';
+      const hasMwcp = text.includes('MWCP 1.0');
+      const statusTexts = [...document.querySelectorAll('#console [role="status"]')].map((el) => el.textContent.trim()).filter(Boolean);
+      return {
+        selectedTab,
+        hasPrompt,
+        hasLiveMetrics,
+        controllerReady,
+        hasMwcp,
+        statusTexts,
+        ready: hasMwcp && !hasPrompt && selectedTab === '实时' && hasLiveMetrics && controllerReady,
+        bodyText: document.body ? document.body.textContent : '',
+      };
+    })()`);
+    if (last && last.ready) return last.bodyText;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+  const summary = last ? {
+    selectedTab: last.selectedTab,
+    hasPrompt: last.hasPrompt,
+    hasLiveMetrics: last.hasLiveMetrics,
+    controllerReady: last.controllerReady,
+    hasMwcp: last.hasMwcp,
+    statusTexts: last.statusTexts,
+  } : { state: 'no_eval_result' };
+  throw new Error(`console live tab did not settle within ${timeoutMs}ms: ${JSON.stringify(summary)}`);
+}
+
+async function waitConsolePresence(cdp, expectedLabel, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs;
+  let last = null;
+  while (Date.now() < deadline) {
+    last = await evaluate(cdp, `(() => {
+      const stackLabel = document.querySelector('#console [data-testid="device-stack"] svg')?.getAttribute('aria-label') || '';
+      const selectedTab = document.querySelector('#console [role="tab"][aria-selected="true"]')?.textContent?.trim() || 'none';
+      return { stackLabel, selectedTab, matched: stackLabel.includes(${JSON.stringify(expectedLabel)}) };
+    })()`);
+    if (last && last.matched) return last;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+  throw new Error(`console presence label '${expectedLabel}' did not appear within ${timeoutMs}ms: ${JSON.stringify(last)}`);
 }
 
 async function screenshotDiy(cdp, name) {
