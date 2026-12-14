@@ -143,6 +143,6 @@ export function stackStatus(snap, t, u, view = {}) {
     { id: 'protocol', label: u.protocol, value: live ? label('online') : (port ? label(snap.layers.protocol) : u.waiting), detail: protocol, good: live },
     { id: 'controller', label: u.controller, value: controller ? u.response : u.waiting, detail: `${upper(identity.chip_model)} · ${identity.firmware_version || u.unreported}`, good: controller },
     // radar_identity is an opaque identity string, not a firmware version.
-    { id: 'radar', label: u.radarLayer, value: controller ? t.states[view.presence] || u.unknown : u.waiting, detail: upper(identity.configured_model), extra: `${u.radarFirmware} · ${typeof identity.radar_firmware_version === 'string' && identity.radar_firmware_version.trim() ? identity.radar_firmware_version : u.unknown}`, good: radar },
+    { id: 'radar', label: u.radarLayer, value: controller ? t.states[view.presence] || u.unknown : u.waiting, detail: upper(identity.configured_model), extra: `${u.radarFirmware} · ${controller && typeof identity.radar_firmware_version === 'string' && identity.radar_firmware_version.trim() ? identity.radar_firmware_version.trim() : u.unknown}`, good: radar },
   ];
 }

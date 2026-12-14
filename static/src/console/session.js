@@ -15,6 +15,13 @@ const ATTEMPT_MAX = 8;
 // Firmware allows 60 seconds for provisioning. Leave time for the final
 // JOB_GET and network readback, even when a response or heartbeat takes a slot.
 const WIFI_FOLLOW_MS = 75000;
+const FW_RETRY_DELAYS_MS = [2000, 5000, 9000];
+
+function normalizeRadarFirmware(value) {
+  if (typeof value !== 'string') return null;
+  const cleaned = value.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
+  return cleaned || null;
+}
 
 export function supportReport(serial, isSecureContext) {
   if (!isSecureContext) return { ok: false, reason: 'insecure_context' };
@@ -81,6 +88,9 @@ export class ConsoleSession {
     this.lastError = null;
     this.connectedAt = null;
     this.generation = 0;
+    this.fwRefreshAttempts = 0;
+    this.fwRefreshInflight = false;
+    this.radarFirmwareRefreshEligible = false;
     this.attemptSeq = 0;
     this.attempts = [];
     this.onChange = options.onChange || (() => {});
@@ -351,7 +361,17 @@ export class ConsoleSession {
       configured_model: this.identity.configured_model || null,
       dimension: this.identity.dimension || null,
       firmware_version: this.identity.firmware_version || null,
+      radar_firmware_version: this.identity.radar_firmware_version ?? null,
     };
+  }
+
+  applyRadarFirmwareStatus(status) {
+    if (!status || !this.identity || !Object.hasOwn(status, 'radar_firmware_version')) return;
+    const normalized = normalizeRadarFirmware(status.radar_firmware_version);
+    this.radarFirmwareRefreshEligible = normalized == null;
+    if ((this.identity.radar_firmware_version ?? null) === normalized) return;
+    this.identity = { ...this.identity, radar_firmware_version: normalized };
+    this.rememberAttemptIdentity();
   }
 
   failInit(name, code) {
@@ -420,7 +440,11 @@ export class ConsoleSession {
     this.detach = detach;
     this.layers = { port: 'open', protocol: 'handshake', radar: 'unknown', data: 'none', config: this.save.phase };
     this.identity = null;
+    this.bootId = null;
     this.lastError = null;
+    this.fwRefreshAttempts = 0;
+    this.fwRefreshInflight = false;
+    this.radarFirmwareRefreshEligible = false;
     this.telemetry = null;
     this.wifi = null;
     this.wifiTask = null;
@@ -464,6 +488,10 @@ export class ConsoleSession {
         protocol: result.protocol,
         configured_model_note: 'configured_model is a firmware setting, not a detected radar',
       });
+      if (Object.hasOwn(this.identity, 'radar_firmware_version')) {
+        this.identity.radar_firmware_version = normalizeRadarFirmware(this.identity.radar_firmware_version);
+        if (this.identity.radar_firmware_version == null) this.radarFirmwareRefreshEligible = true;
+      }
       this.layers.protocol = 'online';
       this.layers.radar = 'waiting_first_frame';
       this.connectedAt = this.now();
@@ -662,7 +690,9 @@ export class ConsoleSession {
       this.logs.push(redact(frame.json));
       if (this.logs.length > LOG_MAX) this.logs.splice(0, this.logs.length - LOG_MAX);
     } else if (frame.code === CODE.STATUS_CHANGED) {
-      this.status = Object.assign({}, this.status || {}, redact(frame.json));
+      const nextStatus = redact(frame.json);
+      this.status = Object.assign({}, this.status || {}, nextStatus);
+      this.applyRadarFirmwareStatus(nextStatus);
     } else if (frame.code === CODE.CONFIG_CHANGED) {
       const payload = frame.json || {};
       const ownWrite = payload.op_id && payload.op_id === this.save.opId;
@@ -706,7 +736,32 @@ export class ConsoleSession {
     }
     this.syncDataLayers();
     if (before !== this.freshnessStamp()) this.emit();
+    this.maybeRefreshRadarFirmware();
     return this.observationView();
+  }
+
+  maybeRefreshRadarFirmware() {
+    if (this.layers.protocol !== 'online' || !this.client || !this.client.sessionLive) return;
+    if (this.client.sessionExpired(this.now()) || this.client.inflight() || this.flow || this.fwRefreshInflight) return;
+    if (!this.identity || !this.radarFirmwareRefreshEligible || this.identity.radar_firmware_version != null) return;
+    if (this.connectedAt == null || this.fwRefreshAttempts >= FW_RETRY_DELAYS_MS.length) return;
+    if (this.now() - this.connectedAt < FW_RETRY_DELAYS_MS[this.fwRefreshAttempts]) return;
+    const owner = { client: this.client, generation: this.generation, bootId: this.bootId };
+    this.fwRefreshAttempts += 1;
+    this.fwRefreshInflight = true;
+    this.ownedRequest(owner, CODE.DEVICE_INFO, {})
+      .then((frame) => {
+        if (!this.wifiOwned(owner.generation, owner.bootId) || this.client !== owner.client) return;
+        if (frame.json?.ok) {
+          this.mergeDeviceInfo(frame.json.result);
+          this.rememberAttemptIdentity();
+          this.emit();
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (this.generation === owner.generation) this.fwRefreshInflight = false;
+      });
   }
 
   freshnessStamp() {
@@ -1116,6 +1171,7 @@ export class ConsoleSession {
       throw new Error(code);
     }
     this.status = redact(frame.json.result);
+    this.applyRadarFirmwareStatus(this.status);
     this.syncDataLayers();
     this.emit();
     return this.status;
@@ -1134,7 +1190,10 @@ export class ConsoleSession {
       if (!this.wifiOwned(owner.generation, owner.bootId) || this.client !== owner.client) return;
       if (frame.json?.ok) {
         if (code === CODE.DEVICE_INFO) this.mergeDeviceInfo(frame.json.result);
-        else this.status = redact(frame.json.result);
+        else {
+          this.status = redact(frame.json.result);
+          this.applyRadarFirmwareStatus(this.status);
+        }
         this.emit();
       }
     }
@@ -1145,8 +1204,12 @@ export class ConsoleSession {
     // HELLO remains the identity authority used by pending-write protection.
     if (!info || info.device_id !== this.identity?.device_id || info.boot_id !== this.bootId) return;
     const details = {};
-    for (const key of ['chip_model','temperature_c','mac_address','host_protocol','build_profile','git_sha','release_channel']) {
+    for (const key of ['chip_model','temperature_c','mac_address','host_protocol','build_profile','git_sha','release_channel','radar_firmware_version']) {
       if (Object.hasOwn(info,key)) details[key] = info[key];
+    }
+    if (Object.hasOwn(details, 'radar_firmware_version')) {
+      details.radar_firmware_version = normalizeRadarFirmware(details.radar_firmware_version);
+      this.radarFirmwareRefreshEligible = details.radar_firmware_version == null;
     }
     this.identity = { ...this.identity, ...redact(details) };
   }
@@ -1485,6 +1548,7 @@ export class ConsoleSession {
       configured_model: this.identity.configured_model,
       dimension: this.identity.dimension,
       firmware_version: this.identity.firmware_version,
+      radar_firmware_version: this.identity.radar_firmware_version ?? null,
       protocol: this.identity.protocol,
     } : null;
     return redact({
@@ -1550,6 +1614,9 @@ export class ConsoleSession {
     this.detach = null;
     this.rememberAttemptIdentity();
     this.finishAttempt(this.layers.protocol === 'session_expired' ? 'session_expired' : 'transport_closed');
+    this.fwRefreshAttempts = 0;
+    this.fwRefreshInflight = false;
+    this.radarFirmwareRefreshEligible = false;
     this.layers = Object.assign({}, this.layers, {
       port: 'closed',
       protocol: 'offline',

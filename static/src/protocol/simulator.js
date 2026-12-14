@@ -12,6 +12,9 @@ export class SimulatedDevice {
   constructor(options = {}) {
     this.profile = options.profile || 'r60';
     this.clock = options.clock;
+    this.radarFirmwareVersion = Object.hasOwn(options, 'radarFirmwareVersion')
+      ? options.radarFirmwareVersion
+      : (this.profile === 'r60' ? 'G60SM1SYv010107' : this.profile === 'multi' ? 'V1.02.22062416' : ['range1d', 'range-config'].includes(this.profile) ? 'V1.10.24041810' : null);
     this.parser = new FrameParser();
     this.listeners = [];
     this.session = null;
@@ -89,6 +92,15 @@ export class SimulatedDevice {
     this.revision = nextRevision(this.revision);
     this.externalChanges++;
     this.offerEvent(CODE.CONFIG_CHANGED, { revision: this.revision, changed_keys: [key], origin: 'ha', op_id: null });
+  }
+
+  setRadarFirmwareVersion(version, options = {}) {
+    this.radarFirmwareVersion = version;
+    const notify = options.notify !== false;
+    if (notify && this.session && this.subscriptions.has('status')) {
+      const now = this.clock ? this.clock.now() : 0;
+      this.offerEvent(CODE.STATUS_CHANGED, this.status(now));
+    }
   }
 
   emitTelemetry(snapshot) {
@@ -286,8 +298,8 @@ export class SimulatedDevice {
         this.expire();
         return made;
       }
-      case CODE.DEVICE_INFO:
-        return this.make(frame, ok({
+      case CODE.DEVICE_INFO: {
+        const result = {
           device_id: 'sim-local-device',
           boot_id: this.bootId,
           configured_model: ['range1d', 'range-config'].includes(this.profile) ? 'range-sim' : 'r60abd1',
@@ -298,7 +310,10 @@ export class SimulatedDevice {
           build_profile: 'simulation',
           host_protocol: 'MWCP/1',
           radar_identity: null,
-        }));
+        };
+        if (this.radarFirmwareVersion !== undefined) result.radar_firmware_version = this.radarFirmwareVersion;
+        return this.make(frame, ok(result));
+      }
       case CODE.CAPABILITIES_LIST:
         return this.page(frame, this.capabilities, this.capRevision, (items, next) => ({ revision: this.capRevision, items, next_cursor: next }));
       case CODE.CONFIG_READ:
@@ -398,7 +413,7 @@ export class SimulatedDevice {
 
   status(now) {
     const activeJobs = [...this.activeJobs.values()].map((item) => item.job_id);
-    return {
+    const body = {
       uptime_ms: this.uptime + now,
       radar_link: 'healthy',
       last_radar_frame_ms: now,
@@ -417,6 +432,8 @@ export class SimulatedDevice {
         tx_overflow: this.stats.txOverflow,
       },
     };
+    if (this.radarFirmwareVersion !== undefined) body.radar_firmware_version = this.radarFirmwareVersion;
+    return body;
   }
 
   findConflictingJob(resource) {
