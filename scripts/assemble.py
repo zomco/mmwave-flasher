@@ -77,7 +77,13 @@ def assemble(repo, output, local_releases=None):
     releases.sort(key=lambda r: (r["publishedAt"], r["version"]), reverse=True)
     assigned = set()
     for release in releases:
-        if release["channel"] != "beta":
+        # Stable without a recorded hardware test must not take the OTA alias.
+        # Beta keeps the historical rule: only a promoted, evidenced Beta does.
+        if release["channel"] == "beta":
+            pass
+        elif release["channel"] == "stable" and release.get("hardwareTested") is True and str(release.get("hardwareTestEvidence", "")).strip():
+            pass
+        else:
             continue
         for target in release["firmware"]:
             model = target["radarId"]

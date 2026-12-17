@@ -136,6 +136,7 @@ export function targetRows(body, boundary) {
       room: target.room_cm || null,
       quality: target.position_quality || 'unknown',
       sampleMs: target.position_ms != null ? target.position_ms : null,
+      speedCmS: typeof target.speed_cm_s === 'number' && Number.isFinite(target.speed_cm_s) ? target.speed_cm_s : null,
       boundary: outside ? 'outside' : (target.boundary || 'unknown'),
       faded: outside,
     };

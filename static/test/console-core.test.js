@@ -1126,6 +1126,9 @@ test('mixed field freshness stays partial and does not expire fresh targets', as
   const row = targetRows(box.session.telemetry, null)[0];
   assert.equal(row.quality, 'valid');
   assert.equal(row.sampleMs, sent);
+  assert.equal(row.speedCmS, null);
+  const moving = targetRows({ targets: [{ id: '1', local_cm: [1, 2], room_cm: [1, 2], position_quality: 'valid', speed_cm_s: -12 }] }, null)[0];
+  assert.equal(moving.speedCmS, -12);
   box.session.touchClock();
   assert.equal(box.session.layers.radar, 'partial');
   assert.equal(checksFromSession(box.session).find((item) => item.id === 'radar').state, 'partial');

@@ -102,6 +102,13 @@ test('a Completed model never resolves a local candidate', () => {
 });
 
 test('Alpha never selected implicitly', () => { assert.equal(defaultRelease([make()]), ''); assert.equal(defaultRelease([make(), make('beta')]), 'v1.0.0-beta.1'); });
+test('software-only Stable is explicit and hardware-tested Stable is the default', () => {
+  const stable = { ...make('alpha'), id: 'v1.0.0', version: 'v1.0.0', channel: 'stable', hardwareTested: false, firmware: [{ ...make().firmware[0], manifest: 'firmware/v1.0.0/r60abd1-ESP32-C3/manifest.json' }] };
+  assert.equal(parseReleaseIndex({ schemaVersion: 1, releases: [stable] })[0].channel, 'stable');
+  assert.equal(defaultRelease([stable, make()]), '');
+  assert.equal(defaultRelease([{ ...stable, hardwareTested: true }]), 'v1.0.0');
+  assert.throws(() => parseReleaseIndex({ schemaVersion: 1, releases: [{ ...stable, version: 'v1.0.0-stable.1', id: 'v1.0.0-stable.1' }] }));
+});
 test('local candidate stays explicit and unpublished', () => { const local = make('local'); assert.equal(parseReleaseIndex({ schemaVersion: 1, releases: [local] })[0].channel, 'local'); assert.equal(defaultRelease([local, make()]), ''); assert.throws(() => parseReleaseIndex({ schemaVersion: 1, releases: [{ ...local, channel: 'beta' }] })); });
 test('incompatible or unaccepted hardware cannot get a release', () => { assert.equal(compatibleReleases([make()], radars[0], boards[0]).length, 1); assert.deepEqual(compatibleReleases([make()], { ...radars[0], status: 'Testing' }, boards[0]), []); assert.deepEqual(compatibleReleases([make()], radars[0], { ...boards[0], id: 'other' }), []); });
 test('invalid, duplicate or traversing release data fails closed', () => { const r = make(); assert.equal(parseReleaseIndex({ schemaVersion: 1, releases: [r] }).length, 1); for (const data of [{}, [], { schemaVersion: 1, releases: [r, r] }, { schemaVersion: 1, releases: [{ ...r, channel: 'nightly' }] }, { schemaVersion: 1, releases: [{ ...r, firmware: [{ ...r.firmware[0], manifest: '../firmware.json' }] }] }]) assert.throws(() => parseReleaseIndex(data)); for (const path of ['../x', '/x', 'https://a/b', 'a/%2e%2e/b', 'a/./b']) assert.equal(safeAssetPath(path), false); });

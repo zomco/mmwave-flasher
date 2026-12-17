@@ -16,8 +16,9 @@ export function parseReleaseIndex(data) {
   if (data?.schemaVersion !== 1 || !Array.isArray(data.releases)) throw new Error('Invalid release index');
   const ids = new Set();
   return data.releases.map((r) => {
-    if (!r || !['alpha', 'beta', 'local'].includes(r.channel) || typeof r.id !== 'string' || r.id !== r.version || ids.has(r.id)
-      || !/^v?\d+\.\d+\.\d+-(alpha|beta|local)\.\d+$/.test(r.version) || !r.version.includes(`-${r.channel}.`)
+    const stable = r?.channel === 'stable' && /^v\d+\.\d+\.\d+$/.test(r.version);
+    const tagged = ['alpha', 'beta', 'local'].includes(r?.channel) && /^v?\d+\.\d+\.\d+-(alpha|beta|local)\.\d+$/.test(r.version) && r.version.includes(`-${r.channel}.`);
+    if (!r || !(stable || tagged) || typeof r.id !== 'string' || r.id !== r.version || ids.has(r.id)
       || !/^[a-f0-9]{40}$/.test(r.sourceCommit) || !Number.isFinite(Date.parse(r.publishedAt))
       || !Array.isArray(r.firmware) || !r.firmware.length) throw new Error('Invalid release metadata');
     ids.add(r.id);
@@ -47,7 +48,8 @@ export function candidateReleases(releases, radar, board) {
     return firmware ? [{ ...r, firmware }] : [];
   });
 }
-export const defaultRelease = (releases) => releases.find((r) => r.channel === 'beta')?.id ?? '';
+// A software-only Stable (hardwareTested !== true) is an explicit choice, like Alpha.
+export const defaultRelease = (releases) => releases.find((r) => r.channel === 'beta' || (r.channel === 'stable' && r.hardwareTested === true))?.id ?? '';
 export async function verifyManifest(release, base, signal) {
   const url = new URL(release.firmware.manifest, base);
   const response = await fetch(url, { signal, cache: 'no-cache' });
