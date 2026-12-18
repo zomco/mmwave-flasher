@@ -106,7 +106,8 @@ test('software-only Stable is explicit and hardware-tested Stable is the default
   const stable = { ...make('alpha'), id: 'v1.0.0', version: 'v1.0.0', channel: 'stable', hardwareTested: false, firmware: [{ ...make().firmware[0], manifest: 'firmware/v1.0.0/r60abd1-ESP32-C3/manifest.json' }] };
   assert.equal(parseReleaseIndex({ schemaVersion: 1, releases: [stable] })[0].channel, 'stable');
   assert.equal(defaultRelease([stable, make()]), '');
-  assert.equal(defaultRelease([{ ...stable, hardwareTested: true }]), 'v1.0.0');
+  assert.equal(defaultRelease([{ ...stable, hardwareTested: true, hardwareTestEvidence: 'bench' }]), '');
+  assert.throws(() => parseReleaseIndex({ schemaVersion: 1, releases: [{ ...stable, hardwareTested: 1 }] }));
   assert.throws(() => parseReleaseIndex({ schemaVersion: 1, releases: [{ ...stable, version: 'v1.0.0-stable.1', id: 'v1.0.0-stable.1' }] }));
 });
 test('local candidate stays explicit and unpublished', () => { const local = make('local'); assert.equal(parseReleaseIndex({ schemaVersion: 1, releases: [local] })[0].channel, 'local'); assert.equal(defaultRelease([local, make()]), ''); assert.throws(() => parseReleaseIndex({ schemaVersion: 1, releases: [{ ...local, channel: 'beta' }] })); });

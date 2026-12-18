@@ -148,7 +148,7 @@
         "en": "Table 2: 0.75–6 m, overall coverage ±60°, 0.75 m resolution. Separate axis angles, fixed reporting period and angular resolution are unstated."
       },
       "limitations": {
-        "zh": "1D 单目标模型：仅输出存在、运动状态与径向距离，无 MWCP 可写安装/边界/区域配置（相关控制见 ESPHome/HA 实体）。默认网页串口配网依赖固件是否支持 Wi-Fi 扫描；当扫描返回 UNSUPPORTED 时控制台不提供手填 SSID 输入框（可用已验证的 MWCP 维护工具配网，或尝试默认已启用的备援热点 http://192.168.4.1 / BLE Improv，但这两种备援尚未经本轮实机测试）。HA 卡片需使用包含未知状态修复的新版卡片；精度、BLE、长测与多目标均未专项验证。",
+        "zh": "1D 单目标模型：仅输出存在、运动状态与径向距离，可通过网页控制台写入安装、距离过滤和近远区域。默认网页串口配网依赖固件是否支持 Wi-Fi 扫描；当扫描返回 UNSUPPORTED 时控制台不提供手填 SSID 输入框（可用已验证的 MWCP 维护工具配网，或尝试默认已启用的备援热点 http://192.168.4.1 / BLE Improv，但这两种备援尚未经本轮实机测试）。HA 卡片需使用包含未知状态修复的新版卡片；精度、BLE、长测与多目标均未专项验证。",
         "en": "1D single-target model: outputs presence, motion state, and radial distance without writable MWCP pose/boundary/area config (use ESPHome/HA entities instead). Web serial Wi-Fi provisioning relies on firmware scan support; when wifi.scan returns UNSUPPORTED the console offers no manual SSID input box (use the verified MWCP maintenance tool, or the configured http://192.168.4.1 fallback AP / BLE Improv, neither hardware-tested on LD2410C here). Requires a newer mmwave-card release with the presence unknown/unavailable fix; accuracy, BLE, soak, and multi-target are not claimed."
       },
       "powerNote": {
@@ -207,7 +207,7 @@
         "en": "Manual Table 2 (p. 17) lists an overall ±60° detection angle and 0.75 m default range resolution (0.2 m selectable per protocol p. 15, Table 8), without separate horizontal/vertical angles, angular resolution, or reporting interval; unstated fields stay Unknown."
       },
       "limitations": {
-        "zh": "1D 单目标模型：仅输出存在、运动状态与径向距离，无 MWCP 可写安装/边界/区域配置（相关控制见 ESPHome/HA 实体）。默认网页串口扫描若返回 UNSUPPORTED，控制台不提供手填 SSID 输入框（可用已验证的 MWCP 维护工具，或固件备援热点 http://192.168.4.1 / BLE Improv 配网）。HA 卡片须使用包含存在未知/不可用状态修复的新版卡片；BLE 通信、长测与多目标均未专项验证。",
+        "zh": "1D 单目标模型：仅输出存在、运动状态与径向距离，可通过网页控制台写入安装、距离过滤和近远区域。默认网页串口扫描若返回 UNSUPPORTED，控制台不提供手填 SSID 输入框（可用已验证的 MWCP 维护工具，或固件备援热点 http://192.168.4.1 / BLE Improv 配网）。HA 卡片须使用包含存在未知/不可用状态修复的新版卡片；BLE 通信、长测与多目标均未专项验证。",
         "en": "1D single-target model: outputs presence, motion state, and radial distance without writable MWCP pose, boundary, or area config (use ESPHome/HA entities instead). When wifi.scan returns UNSUPPORTED, the web console offers no manual SSID box (use the verified MWCP maintenance tool, or the configured http://192.168.4.1 fallback AP / BLE Improv). Requires a newer mmwave-card release with the presence unknown/unavailable fix; BLE, soak, and multi-target are not claimed."
       },
       "powerNote": {
@@ -275,7 +275,7 @@
         "en": "Manual §1.1, Tables 2-1/4-2, and pp. 21 & 25 keep distinct figures separate: 0.2 m close-range sensing minimum, 8 m moving / 6 m micro-motion wall-mount range (ceiling Table 2-1 lists 5 m diameter vs 5 m radius on p. 20), 0.70 m range-gate resolution, ±0.35 m theoretical moving-target accuracy within 8 m (not resolution), and unstated angular resolution (kept Unknown)."
       },
       "limitations": {
-        "zh": "1D 单目标测距模型：仅输出存在、径向距离及 ESPHome 派生投影，无二维方位测量，不兼容 mmwave-fusion 轨迹/事件/录像，也无 MWCP 可写姿态/边界/区域配置（16 门阈值如需调参请使用海凌科官方工具）。若 wifi.scan 返回 UNSUPPORTED，控制台不提供手填 SSID 输入框（可用已验证的 MWCP 维护工具，或固件备援热点 http://192.168.4.1 / BLE Improv 配网）。HA 卡片须使用包含存在未知/不可用状态修复及严格距离数值校验的新版卡片；跳变统计、长期精度、BLE 与多目标均未专项验证。",
+        "zh": "1D 单目标测距模型：仅输出存在、径向距离及 ESPHome 派生投影，无二维方位测量，不兼容 mmwave-fusion 轨迹/事件/录像，可通过网页控制台写入安装、距离过滤和近远区域；16 门阈值仍按本型号协议，不用其他型号的命令。若 wifi.scan 返回 UNSUPPORTED，控制台不提供手填 SSID 输入框（可用已验证的 MWCP 维护工具，或固件备援热点 http://192.168.4.1 / BLE Improv 配网）。HA 卡片须使用包含存在未知/不可用状态修复及严格距离数值校验的新版卡片；跳变统计、长期精度、BLE 与多目标均未专项验证。",
         "en": "1D single-target ranging model: outputs presence, radial distance, and ESPHome projections without 2D azimuth measurement or mmwave-fusion tracks/events/clips, and exposes no writable MWCP pose, boundary, or area config (tune the 16 gate thresholds with Hi-Link's tool). When wifi.scan returns UNSUPPORTED, the console offers no manual SSID box (use the verified MWCP maintenance tool, or the configured http://192.168.4.1 fallback AP / BLE Improv). Requires an updated mmwave-card release with presence unavailable/unknown handling and strict numeric distance validation; jump statistics, long-term accuracy, BLE, and multi-target are not claimed."
       },
       "powerNote": {

@@ -16,6 +16,10 @@ export function parseReleaseIndex(data) {
   if (data?.schemaVersion !== 1 || !Array.isArray(data.releases)) throw new Error('Invalid release index');
   const ids = new Set();
   return data.releases.map((r) => {
+    if (r?.channel === 'stable') {
+      if (r.hardwareTested != null && typeof r.hardwareTested !== 'boolean') throw new Error('Invalid release metadata');
+      if (r.hardwareTested === true && (typeof r.hardwareTestEvidence !== 'string' || !r.hardwareTestEvidence.trim())) throw new Error('Invalid release metadata');
+    }
     const stable = r?.channel === 'stable' && /^v\d+\.\d+\.\d+$/.test(r.version);
     const tagged = ['alpha', 'beta', 'local'].includes(r?.channel) && /^v?\d+\.\d+\.\d+-(alpha|beta|local)\.\d+$/.test(r.version) && r.version.includes(`-${r.channel}.`);
     if (!r || !(stable || tagged) || typeof r.id !== 'string' || r.id !== r.version || ids.has(r.id)
@@ -48,8 +52,8 @@ export function candidateReleases(releases, radar, board) {
     return firmware ? [{ ...r, firmware }] : [];
   });
 }
-// A software-only Stable (hardwareTested !== true) is an explicit choice, like Alpha.
-export const defaultRelease = (releases) => releases.find((r) => r.channel === 'beta' || (r.channel === 'stable' && r.hardwareTested === true))?.id ?? '';
+// This round has no approved way to grant hardwareTested. Only Beta is implicit.
+export const defaultRelease = (releases) => releases.find((r) => r.channel === 'beta')?.id ?? '';
 export async function verifyManifest(release, base, signal) {
   const url = new URL(release.firmware.manifest, base);
   const response = await fetch(url, { signal, cache: 'no-cache' });

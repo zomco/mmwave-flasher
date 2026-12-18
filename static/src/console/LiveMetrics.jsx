@@ -40,6 +40,11 @@ export default function LiveMetrics({ reading, rows, model, language, t, capabil
       value: coordinate(row.room, row.quality),
       help: zh ? '方向校准后的房间坐标' : 'Room coordinates after installation calibration',
     });
+    if (typeof row.speedCmS === 'number') advanced.items.push({
+      key: `speed-${row.key}`, label: (zh ? '目标速度' : 'Target speed') + suffix,
+      value: row.quality === 'valid' ? `${row.speedCmS} cm/s` : t.states[row.quality] || t.states.unknown,
+      help: zh ? '该目标本帧速度，0 是静止而不是缺失' : 'This target’s speed this frame; 0 is stationary, not missing',
+    });
     if (['inside', 'outside'].includes(row.boundary)) enhanced.items.push({
       key: `boundary-${row.key}`, label: (zh ? '边界判断' : 'Boundary result') + suffix,
       value: row.quality !== 'valid' ? t.states[row.quality] || t.states.unknown
