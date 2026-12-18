@@ -35,7 +35,8 @@ function metricFields(metrics, context, qualityOf, force) {
   if (!metrics || typeof metrics !== 'object') return [];
   return Object.entries(metrics).map(([key, field]) => {
     if (force) return { key, state: force, value: null };
-    const state = qualityOf(field, context);
+    const fresh = key === 'sleep.state' ? Object.assign({}, context, { staleAfterMs: 10 * 60 * 1000 }) : context;
+    const state = qualityOf(field, fresh);
     return { key, state, value: state === 'valid' ? field.value : null };
   });
 }

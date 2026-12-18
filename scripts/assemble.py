@@ -79,11 +79,10 @@ def assemble(repo, output, local_releases=None):
     for release in releases:
         # Stable without a recorded hardware test must not take the OTA alias.
         # Beta keeps the historical rule: only a promoted, evidenced Beta does.
-        if release["channel"] == "beta":
-            pass
-        elif release["channel"] == "stable" and release.get("hardwareTested") is True and str(release.get("hardwareTestEvidence", "")).strip():
-            pass
-        else:
+        # Only a promoted Beta may own the stable OTA alias. A Stable software
+        # release stays selectable and never takes that alias, even if a JSON
+        # field claims hardwareTested.
+        if release["channel"] != "beta":
             continue
         for target in release["firmware"]:
             model = target["radarId"]

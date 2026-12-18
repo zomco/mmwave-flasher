@@ -14,6 +14,8 @@ test('friendly radar metrics retain zero, freshness and native/enhanced separati
   assert.equal(show('diagnostics.local_z', 0).group, 'native');
   assert.equal(show('areas.occupancy', [true, false]).group, 'enhanced');
   assert.equal(show('areas.occupancy', [true, false]).value, '区域 1 · 有人 / 区域 2 · 无人');
+  assert.equal(show('areas.occupancy', 5).value, '区域 1 · 有人 / 区域 2 · 无人 / 区域 3 · 有人');
+  assert.equal(show('areas.occupancy', 1, 'valid', 'zh', 'LD2412').value, '区域 1 · 有人 / 区域 2 · 无人');
   assert.equal(show('motion.state', 1).value, '静止');
   assert.equal(show('motion.state', 1, 'valid', 'zh', 'OTHER').value, '1');
   assert.equal(show('custom.value', 0).group, 'extension');

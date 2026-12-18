@@ -102,12 +102,17 @@ test('a Completed model never resolves a local candidate', () => {
 });
 
 test('Alpha never selected implicitly', () => { assert.equal(defaultRelease([make()]), ''); assert.equal(defaultRelease([make(), make('beta')]), 'v1.0.0-beta.1'); });
-test('software-only Stable is explicit and hardware-tested Stable is the default', () => {
+test('software-only Stable is explicit and hardware-tested Stable is the default', async () => {
   const stable = { ...make('alpha'), id: 'v1.0.0', version: 'v1.0.0', channel: 'stable', hardwareTested: false, firmware: [{ ...make().firmware[0], manifest: 'firmware/v1.0.0/r60abd1-ESP32-C3/manifest.json' }] };
   assert.equal(parseReleaseIndex({ schemaVersion: 1, releases: [stable] })[0].channel, 'stable');
   assert.equal(defaultRelease([stable, make()]), '');
   assert.equal(defaultRelease([{ ...stable, hardwareTested: true, hardwareTestEvidence: 'bench' }]), '');
   assert.throws(() => parseReleaseIndex({ schemaVersion: 1, releases: [{ ...stable, hardwareTested: 1 }] }));
+  await assert.rejects(() => verifyManifest({
+    version: 'v1.0.0',
+    binaryVersion: 'v1.0.0',
+    firmware: { radarId: 'r60abd1', chipFamily: 'ESP32-C3', manifest: 'firmware/v1.0.0/ld2450-ESP32-C3/manifest.json', manifestSha256: 'a'.repeat(64) },
+  }, 'https://example.test/'));
   assert.throws(() => parseReleaseIndex({ schemaVersion: 1, releases: [{ ...stable, version: 'v1.0.0-stable.1', id: 'v1.0.0-stable.1' }] }));
 });
 test('local candidate stays explicit and unpublished', () => { const local = make('local'); assert.equal(parseReleaseIndex({ schemaVersion: 1, releases: [local] })[0].channel, 'local'); assert.equal(defaultRelease([local, make()]), ''); assert.throws(() => parseReleaseIndex({ schemaVersion: 1, releases: [{ ...local, channel: 'beta' }] })); });

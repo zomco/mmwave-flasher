@@ -55,6 +55,10 @@ export function candidateReleases(releases, radar, board) {
 // This round has no approved way to grant hardwareTested. Only Beta is implicit.
 export const defaultRelease = (releases) => releases.find((r) => r.channel === 'beta')?.id ?? '';
 export async function verifyManifest(release, base, signal) {
+  const folder = `${release.firmware.radarId}-ESP32-C3/`;
+  if (!release.firmware.manifest.includes(`/${folder}`) && !release.firmware.manifest.startsWith(folder)) {
+    throw new Error('Manifest does not belong to the selected radar');
+  }
   const url = new URL(release.firmware.manifest, base);
   const response = await fetch(url, { signal, cache: 'no-cache' });
   if (!response.ok) throw new Error('Manifest unavailable');
@@ -65,6 +69,9 @@ export async function verifyManifest(release, base, signal) {
   let manifest;
   try { manifest = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new Error('Invalid flash manifest'); }
   if (manifest.version !== (release.binaryVersion || release.version)) throw new Error('Firmware version mismatch');
+  if (manifest.name && manifest.name !== `mmwave.${release.firmware.radarId}` && manifest.name !== release.firmware.radarId) {
+    throw new Error('Manifest identity does not match the selected radar');
+  }
   const build = manifest.builds?.find((b) => b.chipFamily === release.firmware.chipFamily);
   if (!build?.parts?.length || build.parts.some((p) => !safeAssetPath(p.path) || !Number.isInteger(p.offset) || p.offset < 0)) throw new Error('Invalid flash manifest');
   return url.href;
