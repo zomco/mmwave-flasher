@@ -79,3 +79,71 @@ export function visibleMetricFields(reading, capabilities = [], rawMetrics = {})
 export function signalLevel(rssi) {
   return !Number.isFinite(rssi) ? 0 : rssi >= -55 ? 3 : rssi >= -70 ? 2 : 1;
 }
+
+const SINGLE_ENERGY_MODELS = new Set(['LD2420']);
+
+/**
+ * Pure presentation model for per-gate energies and confirmed thresholds.
+ * Keeps 0 as 0, keeps missing values as null (never 0), uses a fixed scale per
+ * model instead of per-frame peaks, and stops showing stale energy bars while
+ * preserving confirmed configuration thresholds distinctly.
+ */
+export function gateSeriesView(gates, model = '', radarLink = 'healthy', readingLive = true) {
+  if (!gates || typeof gates !== 'object') return null;
+  const norm = String(model || '').toUpperCase();
+  const singleEnergy = SINGLE_ENERGY_MODELS.has(norm);
+  const scale = singleEnergy ? 65535 : 100;
+  const moveArr = Array.isArray(gates.move) ? gates.move : null;
+  const stillArr = !singleEnergy && Array.isArray(gates.still) ? gates.still : null;
+  const moveThArr = Array.isArray(gates.move_threshold) ? gates.move_threshold : null;
+  const stillThArr = Array.isArray(gates.still_threshold) ? gates.still_threshold : null;
+  const count = Math.max(moveArr?.length || 0, stillArr?.length || 0, moveThArr?.length || 0, stillThArr?.length || 0);
+  const stale = readingLive !== true || radarLink === 'stale' || radarLink === 'offline';
+  const hasEnergies = Boolean((moveArr && moveArr.length) || (stillArr && stillArr.length));
+  const energyStatus = stale ? (hasEnergies || gates.engineering_mode ? 'stale' : 'missing')
+    : gates.engineering_mode === false && !hasEnergies ? 'disabled'
+      : hasEnergies ? 'live'
+        : 'missing';
+  const thresholdStatus = (moveThArr && moveThArr.length) || (stillThArr && stillThArr.length) ? 'confirmed' : 'missing';
+  if (!count && energyStatus === 'missing' && thresholdStatus === 'missing') return null;
+  const rows = Array.from({ length: count }, (_, i) => ({
+    gate: i,
+    move: energyStatus === 'live' && Number.isFinite(moveArr?.[i]) ? moveArr[i] : null,
+    still: !singleEnergy && energyStatus === 'live' && Number.isFinite(stillArr?.[i]) ? stillArr[i] : null,
+    moveTh: Number.isFinite(moveThArr?.[i]) ? moveThArr[i] : null,
+    stillTh: Number.isFinite(stillThArr?.[i]) ? stillThArr[i] : null,
+  }));
+  return { count, singleEnergy, scale, energyStatus, thresholdStatus, rows };
+}
+
+export const RADAR_PARAM_SPECS = {
+  ld2410b: { gates: 9, basic: [['max_moving_gate', 2, 8], ['max_still_gate', 2, 8], ['unmanned_duration_s', 0, 65535]], thMax: 100 },
+  ld2410c: { gates: 9, basic: [['max_moving_gate', 2, 8], ['max_still_gate', 2, 8], ['unmanned_duration_s', 0, 65535]], thMax: 100 },
+  ld2412: { gates: 14, basic: [['min_gate', 1, 13], ['max_gate', 1, 13], ['unmanned_duration_s', 5, 65535], ['out_polarity', 0, 1]], thMax: 100 },
+  ld2420: { gates: 16, basic: [['min_gate', 0, 15], ['max_gate', 0, 15], ['unmanned_duration_s', 0, 65535]], thMax: 1000000000 },
+};
+
+export function validateRadarParamDraft(model, draft) {
+  const spec = RADAR_PARAM_SPECS[String(model || '').toLowerCase()];
+  if (!spec || !draft) return { ok: false, error: 'Unsupported model' };
+  for (const [key, min, max] of spec.basic) {
+    if (draft[key] == null) continue;
+    if (!Number.isInteger(draft[key]) || draft[key] < min || draft[key] > max) {
+      return { ok: false, field: key, error: `${key}: ${min}..${max}` };
+    }
+  }
+  if (draft.min_gate != null && draft.max_gate != null && draft.min_gate > draft.max_gate) {
+    return { ok: false, field: 'min_gate', error: 'min_gate <= max_gate' };
+  }
+  for (const arrKey of ['move_threshold', 'still_threshold']) {
+    if (!Array.isArray(draft[arrKey])) continue;
+    if (draft[arrKey].length !== spec.gates) return { ok: false, field: arrKey, error: `${arrKey} length ${spec.gates}` };
+    for (let i = 0; i < spec.gates; i++) {
+      const v = draft[arrKey][i];
+      if (!Number.isInteger(v) || v < 0 || v > spec.thMax) {
+        return { ok: false, field: `${arrKey}.${i}`, error: `${arrKey}[${i}]: 0..${spec.thMax}` };
+      }
+    }
+  }
+  return { ok: true };
+}

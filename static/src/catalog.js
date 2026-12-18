@@ -18,10 +18,20 @@ export function capabilityLines(radar, language) {
       ? (zh ? '一维径向距离，页面不画真实平面坐标' : 'Radial distance only; the page does not invent a floor plan')
       : (zh ? '二维坐标和速度；目标编号不是稳定的人物身份' : 'Plan coordinates and speed; a target slot is not a stable identity'),
   ];
-  if (oneD) lines.push(zh ? '固件计算近区域、远区域和距离过滤，并与原始存在分开显示' : 'Firmware reports near and far bands and the range filter separately from raw presence');
+  if (oneD) lines.push(zh ? '固件计算近区域、远区域和距离过滤（分界为 0 时仅启用远区），并与原始存在分开显示' : 'Firmware computes near/far bands and range filtering (split = 0 leaves only Far active) separately from raw presence');
   else if (radar?.id === 'r60abd1') lines.push(zh ? '运动、体动、呼吸、心率和睡眠。睡眠大约每 10 分钟上报，不是医疗测量' : 'Motion, body movement, breathing, heart rate and sleep. Sleep is reported about every 10 minutes and is not medical');
   else lines.push(zh ? '已配置的区域占用会显示；没配置的区域不会写成无人' : 'Configured area occupancy is shown; an unconfigured area is not called empty');
-  if (GATE_MODELS.has(radar?.id)) lines.push(zh ? '距离门能量和已读回的阈值在实时页只读显示。网页连接不会改写阈值、波特率或恢复出厂' : 'Gate energy and thresholds already read back are shown read-only. Connecting does not rewrite thresholds, baud rate, or factory settings');
+  if (radar?.id === 'ld2412') {
+    lines.push(zh ? '默认普通上报；可在控制台“雷达参数”按需开启/停止工程模式读取 14 门能量，支持读取与写后回读核对雷达参数；连接不会自动改阈值、波特率或恢复出厂' : 'Boots in normal reporting mode; engineering mode (14 move/still gates) can be enabled on demand in Radar parameters along with readback-verified parameter writes. Connecting does not rewrite settings');
+  } else if (radar?.id === 'ld2410b' || radar?.id === 'ld2410c') {
+    lines.push(zh ? '实时页显示 9 门运动/静止距离门能量与阈值；可在控制台“雷达参数”读取与写入灵敏度并写后回读验证' : 'Live view shows 9 moving/still distance-gate energies and thresholds; Radar parameters reads and writes sensitivity settings with readback verification');
+  } else if (radar?.id === 'ld2420') {
+    lines.push(zh ? '实时页按单能量序列显示 16 门完整 16 位能量与阈值；可在控制台“雷达参数”读取与写入门限并写后回读验证' : 'Live view shows 16 single-sequence 16-bit gate energies and thresholds; Radar parameters reads and writes gate thresholds with readback verification');
+  } else if (GATE_MODELS.has(radar?.id)) {
+    lines.push(zh ? '距离门能量和已读回的阈值在实时页显示' : 'Gate energy and readback thresholds are shown on the live view');
+  } else if (oneD) {
+    lines.push(zh ? '无逐门能量或距离门写入接口；可用固件增强距离过滤与近远分区' : 'No per-gate energy or gate write interface; supports firmware distance filter and near/far bands');
+  }
   lines.push(oneD
     ? (zh ? '可在网页写入安装姿态和近远距离。没有二维多边形配置' : 'The page can save installation and near/far range. There is no polygon editor')
     : (zh ? '可在网页写入安装、边界和该型号支持的区域' : 'The page can save installation, the boundary and the areas this model supports'));

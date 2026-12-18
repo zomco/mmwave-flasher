@@ -14,7 +14,14 @@ export class SimulatedDevice {
     this.clock = options.clock;
     this.radarFirmwareVersion = Object.hasOwn(options, 'radarFirmwareVersion')
       ? options.radarFirmwareVersion
-      : (this.profile === 'r60' ? 'G60SM1SYv010107' : this.profile === 'multi' ? 'V1.02.22062416' : ['range1d', 'range-config'].includes(this.profile) ? 'V1.10.24041810' : null);
+      : (this.profile === 'r60' ? 'G60SM1SYv010107'
+        : this.profile === 'multi' ? 'V1.02.22062416'
+          : ['ld2410b', 'ld2410c'].includes(this.profile) ? 'V2.04.23022511'
+            : this.profile === 'ld2420' ? 'V1.5.4'
+              : ['range1d', 'range-config', 'ld2412'].includes(this.profile) ? 'V1.10.24041810' : null);
+    this.radarEngineering = options.radarEngineering !== undefined ? options.radarEngineering : defaultRadarEngineering(this.profile);
+    this.radarParams = options.radarParams !== undefined ? options.radarParams : defaultRadarParams(this.profile);
+    this.autoCompleteRadarOps = options.autoCompleteRadarOps !== false;
     this.parser = new FrameParser();
     this.listeners = [];
     this.session = null;
@@ -278,8 +285,8 @@ export class SimulatedDevice {
       limits: { max_payload: 4096, rpc_inflight: 1, max_targets: this.profile === 'multi' ? 3 : 1, event_budget_bps: 8000 },
       identity: {
         device_id: 'sim-local-device',
-        configured_model: ['range1d', 'range-config'].includes(this.profile) ? 'range-sim' : 'r60abd1',
-        dimension: ['range1d', 'range-config'].includes(this.profile) ? '1D' : '2D',
+        configured_model: ['ld2412', 'ld2410b', 'ld2410c', 'ld2420'].includes(this.profile) ? this.profile : ['range1d', 'range-config'].includes(this.profile) ? 'range-sim' : 'r60abd1',
+        dimension: ['ld2412', 'ld2410b', 'ld2410c', 'ld2420', 'range1d', 'range-config'].includes(this.profile) ? '1D' : '2D',
         firmware_version: 'simulation',
       },
       cap_revision: this.capRevision,
@@ -302,8 +309,8 @@ export class SimulatedDevice {
         const result = {
           device_id: 'sim-local-device',
           boot_id: this.bootId,
-          configured_model: ['range1d', 'range-config'].includes(this.profile) ? 'range-sim' : 'r60abd1',
-          dimension: ['range1d', 'range-config'].includes(this.profile) ? '1D' : '2D',
+          configured_model: ['ld2412', 'ld2410b', 'ld2410c', 'ld2420'].includes(this.profile) ? this.profile : ['range1d', 'range-config'].includes(this.profile) ? 'range-sim' : 'r60abd1',
+          dimension: ['ld2412', 'ld2410b', 'ld2410c', 'ld2420', 'range1d', 'range-config'].includes(this.profile) ? '1D' : '2D',
           firmware_version: 'simulation',
           git_sha: null,
           release_channel: 'development',
@@ -433,6 +440,8 @@ export class SimulatedDevice {
       },
     };
     if (this.radarFirmwareVersion !== undefined) body.radar_firmware_version = this.radarFirmwareVersion;
+    if (this.radarEngineering) body.radar_engineering = { ...this.radarEngineering };
+    if (this.radarParams) body.radar_params = { ...this.radarParams, values: this.radarParams.values ? { ...this.radarParams.values } : null };
     return body;
   }
 
@@ -503,7 +512,7 @@ export class SimulatedDevice {
     if (!this.hasJobCapacity(currentNow)) {
       return errorBody(ERROR.BUSY, 'Task capacity full', { reason: 'capacity', retry_after_ms: 1000 });
     }
-    return this.createJob({
+    const created = this.createJob({
       opId: body.op_id,
       digest,
       actionId: action.action_id,
@@ -512,7 +521,58 @@ export class SimulatedDevice {
       stage: action.action_id === 'device.restart' ? 'restarting' : 'queued',
       state: action.action_id === 'device.restart' ? 'running' : 'queued',
       startedMs: currentNow,
+      meta: body.params || null,
     });
+    if (created.ok && this.autoCompleteRadarOps && ['radar.eng_mode', 'radar.params_read', 'radar.params_set'].includes(action.action_id)) {
+      const err = this.applyRadarAction(action.action_id, body.params || {}, currentNow);
+      const jobId = created.result.job_id;
+      if (err) {
+        this.advanceJob(jobId, 'failed', { stage: 'failed', error: { code: err.code, message: err.message } });
+      } else {
+        this.advanceJob(jobId, 'succeeded', { stage: 'done', result: { verified: true, verification: 'readback' } });
+      }
+    }
+    return created;
+  }
+
+  applyRadarAction(actionId, params, now) {
+    if (actionId === 'radar.eng_mode') {
+      const enabled = Boolean(params.enabled);
+      if (this.radarEngineering) {
+        this.radarEngineering = {
+          supported: true,
+          active: enabled,
+          state: enabled ? 'on' : 'off',
+          last_error: null,
+          updated_ms: now,
+        };
+      }
+      this.offerEvent(CODE.STATUS_CHANGED, this.status(now));
+      return null;
+    }
+    if (actionId === 'radar.params_read') {
+      if (this.radarParams) {
+        this.radarParams = { ...this.radarParams, state: 'ready', read_ms: now, last_error: null };
+      }
+      this.offerEvent(CODE.STATUS_CHANGED, this.status(now));
+      return null;
+    }
+    if (actionId === 'radar.params_set' && this.radarParams?.values) {
+      const next = { ...this.radarParams.values };
+      for (const key of ['min_gate', 'max_gate', 'max_moving_gate', 'max_still_gate', 'unmanned_duration_s', 'out_polarity']) {
+        if (params[key] != null) next[key] = params[key];
+      }
+      if (Array.isArray(params.move_threshold)) next.move_threshold = [...params.move_threshold];
+      if (Array.isArray(params.still_threshold)) next.still_threshold = [...params.still_threshold];
+      if (Number.isInteger(params.gate)) {
+        if (params.move != null && Array.isArray(next.move_threshold)) next.move_threshold[params.gate] = params.move;
+        if (params.still != null && Array.isArray(next.still_threshold)) next.still_threshold[params.gate] = params.still;
+      }
+      this.radarParams = { ...this.radarParams, state: 'ready', read_ms: now, last_error: null, values: next };
+      this.offerEvent(CODE.STATUS_CHANGED, this.status(now));
+      return null;
+    }
+    return { code: 'UNSUPPORTED', message: 'Unsupported radar action' };
   }
 
   wifiScan(frame, body, now) {
@@ -921,8 +981,36 @@ function sha(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
+function defaultRadarEngineering(profile) {
+  if (profile === 'ld2412') return { supported: true, active: false, state: 'off', last_error: null, updated_ms: 0 };
+  if (profile === 'ld2410b' || profile === 'ld2410c') return { supported: false, active: true, state: 'always_on', last_error: null, updated_ms: 0 };
+  return null;
+}
+
+function defaultRadarParams(profile) {
+  if (profile === 'ld2412') {
+    return {
+      supported: true, model: 'ld2412', state: 'ready', read_ms: 100, last_error: null,
+      values: { min_gate: 1, max_gate: 12, unmanned_duration_s: 30, out_polarity: 0, move_threshold: Array(14).fill(45), still_threshold: Array(14).fill(40) },
+    };
+  }
+  if (profile === 'ld2410b' || profile === 'ld2410c') {
+    return {
+      supported: true, model: profile, state: 'ready', read_ms: 100, last_error: null,
+      values: { max_moving_gate: 8, max_still_gate: 8, unmanned_duration_s: 5, move_threshold: Array(9).fill(50), still_threshold: Array(9).fill(25) },
+    };
+  }
+  if (profile === 'ld2420') {
+    return {
+      supported: true, model: 'ld2420', state: 'ready', read_ms: 100, last_error: null,
+      values: { min_gate: 1, max_gate: 12, unmanned_duration_s: 60, move_threshold: Array.from({ length: 16 }, (_, i) => 500 + i * 10), still_threshold: Array.from({ length: 16 }, (_, i) => 300 + i * 10) },
+    };
+  }
+  return null;
+}
+
 function defaultConfig(profile) {
-  if (profile === 'range-config') return {
+  if (['range-config', 'ld2412', 'ld2410b', 'ld2410c', 'ld2420'].includes(profile)) return {
     'install.x_cm': 0, 'install.y_cm': 0, 'install.z_cm': 240,
     'install.yaw_deg': 0, 'install.pitch_deg': 0, 'install.roll_deg': 0,
     'range.min_cm': 0, 'range.max_cm': 900, 'areas.split_cm': 150,
@@ -942,7 +1030,7 @@ function defaultConfig(profile) {
 }
 
 function defaultCapabilities(profile) {
-  if (profile === 'range-config') return [
+  if (['range-config', 'ld2412', 'ld2410b', 'ld2410c', 'ld2420'].includes(profile)) return [
     {kind:'feature',id:'presence',supported:true},
     {kind:'feature',id:'distance.cm',supported:true},
     {kind:'feature',id:'position.xy',supported:false},
@@ -969,8 +1057,21 @@ function defaultCapabilities(profile) {
 }
 
 function defaultActions(profile = 'r60') {
-  if (profile === 'r60') return r60Fixture.actions.map((item) => ({ ...item }));
-  return r60Fixture.actions.map((item) => ({ ...item }));
+  const base = r60Fixture.actions.map((item) => ({ ...item }));
+  if (profile === 'ld2412') {
+    return base.concat([
+      { action_id: 'radar.eng_mode', confirm: false, resource: 'radar', verification: 'readback', deadline_ms: 8000 },
+      { action_id: 'radar.params_read', confirm: false, resource: 'radar', verification: 'readback', deadline_ms: 8000 },
+      { action_id: 'radar.params_set', confirm: false, resource: 'radar', verification: 'readback', deadline_ms: 15000 },
+    ]);
+  }
+  if (['ld2410b', 'ld2410c', 'ld2420'].includes(profile)) {
+    return base.concat([
+      { action_id: 'radar.params_read', confirm: false, resource: 'radar', verification: 'readback', deadline_ms: 8000 },
+      { action_id: 'radar.params_set', confirm: false, resource: 'radar', verification: 'readback', deadline_ms: 15000 },
+    ]);
+  }
+  return base;
 }
 
 function defaultWifiScanItems() {

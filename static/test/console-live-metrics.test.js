@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { metricPresentation, signalLevel } from '../src/console/live-metrics.js';
+import { gateSeriesView, metricPresentation, signalLevel } from '../src/console/live-metrics.js';
 import { consoleCopy } from '../src/console/copy.js';
 
 test('friendly radar metrics retain zero, freshness and native/enhanced separation', () => {
@@ -25,4 +25,51 @@ test('friendly radar metrics retain zero, freshness and native/enhanced separati
 
 test('Wi-Fi signal buckets include weak and unknown values', () => {
   assert.deepEqual([-40,-55,-56,-70,-71,-90,null,undefined,NaN].map(signalLevel), [3,3,2,2,1,1,0,0,0]);
+});
+
+test('LiveMetrics JSX renders changed thresholds, thresholds-only gates, zero values, and stale suppression', async () => {
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { createServer } = await import('vite');
+  const { fileURLToPath } = await import('node:url');
+  const vite = await createServer({
+    root: fileURLToPath(new URL('..', import.meta.url)),
+    server: { middlewareMode: true, ws: false },
+    appType: 'custom',
+    logLevel: 'silent',
+  });
+  try {
+    const { default: LiveMetrics } = await vite.ssrLoadModule('/src/console/LiveMetrics.jsx');
+    const baseReading = { presence: 'present', targets: 'empty', vitals: 'none', vitalFields: [], live: true, historical: false };
+    const html1 = renderToStaticMarkup(React.createElement(LiveMetrics, {
+      reading: baseReading, rows: [], model: 'LD2410B', language: 'zh', t: consoleCopy.zh,
+      gates: { move: [0, 20], still: [10, 0], move_threshold: [50, 50], still_threshold: [25, 25] },
+      radarLink: 'healthy',
+    }));
+    const html2 = renderToStaticMarkup(React.createElement(LiveMetrics, {
+      reading: baseReading, rows: [], model: 'LD2410B', language: 'zh', t: consoleCopy.zh,
+      gates: { move: [0, 20], still: [10, 0], move_threshold: [77, 50], still_threshold: [25, 25] },
+      radarLink: 'healthy',
+    }));
+    assert.notEqual(html1, html2);
+    assert.match(html2, /0\/77/);
+
+    const thOnly = renderToStaticMarkup(React.createElement(LiveMetrics, {
+      reading: baseReading, rows: [], model: 'LD2412', language: 'zh', t: consoleCopy.zh,
+      gates: { engineering_mode: false, move_threshold: [33, 44], still_threshold: [22, 11] },
+      radarLink: 'healthy',
+    }));
+    assert.match(thOnly, /data-testid="gate-energy"/);
+    assert.match(thOnly, /—\/33/);
+
+    const stale = renderToStaticMarkup(React.createElement(LiveMetrics, {
+      reading: { ...baseReading, live: false, historical: true }, rows: [], model: 'LD2412', language: 'zh', t: consoleCopy.zh,
+      gates: { move: [88], still: [99], move_threshold: [33], still_threshold: [22] },
+      radarLink: 'stale',
+    }));
+    assert.match(stale, /data-energy-state="stale"/);
+    assert.doesNotMatch(stale, /88\/33/);
+  } finally {
+    await vite.close();
+  }
 });

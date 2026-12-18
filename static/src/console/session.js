@@ -85,6 +85,7 @@ export class ConsoleSession {
     this.wifiScan = null;
     this.actions = [];
     this.jobs = [];
+    this.radarOp = null;
     this.lastError = null;
     this.connectedAt = null;
     this.generation = 0;
@@ -278,6 +279,9 @@ export class ConsoleSession {
       wifiTask: this.wifiTask ? { phase: this.wifiTask.phase, jobId: this.wifiTask.jobId, opId: this.wifiTask.opId, reason: this.wifiTask.reason || null } : null,
       actions: this.actions,
       jobs: this.jobs,
+      radarEngineering: this.status?.radar_engineering || null,
+      radarParams: this.status?.radar_params || null,
+      radarOp: this.radarOp,
       lastError: this.lastError,
       connectedAt: this.connectedAt,
       generation: this.generation,
@@ -453,6 +457,7 @@ export class ConsoleSession {
     this.wifi = null;
     this.status = null;
     this.jobs = [];
+    this.radarOp = null;
     this.beginAttempt();
     let opened = null;
     opened = this.clientFactory(transport, {
@@ -1219,6 +1224,9 @@ export class ConsoleSession {
   }
 
   scheduleWifiFollow() {
+    if (this.radarOp && this.radarOp.state === 'running' && this.radarOp.actionId === 'radar.params_set') {
+      this.radarOp = { ...this.radarOp, state: 'unknown', reason: 'disconnected_during_write' };
+    }
     this.clearWifiTimer();
     const task = this.wifiTask;
     if (!task || task.phase === 'succeeded' || task.phase === 'failed' || task.phase === 'querying') return;
@@ -1247,7 +1255,10 @@ export class ConsoleSession {
     const task = this.wifiTask;
     if (!task || task.bootId !== bootId || this.generation !== generation) return { ok: false, reason: 'not_current' };
     if (!this.wifiOwned(generation, bootId)) {
-      this.clearWifiTimer();
+      if (this.radarOp && this.radarOp.state === 'running' && this.radarOp.actionId === 'radar.params_set') {
+      this.radarOp = { ...this.radarOp, state: 'unknown', reason: 'disconnected_during_write' };
+    }
+    this.clearWifiTimer();
       this.wifiTask = Object.assign({}, task, { phase: 'unknown', reason: 'session_changed' });
       this.emit();
       return { ok: false, reason: 'session_changed' };
@@ -1283,7 +1294,10 @@ export class ConsoleSession {
       const terminal = job.state === 'succeeded' || job.state === 'failed';
       this.wifiTask = { ...this.wifiTask, opId: job.op_id || task.opId, jobId: job.job_id, phase: terminal ? job.state : 'accepted', bootId, reason: job.error?.code || job.error?.message || null };
       if (terminal) {
-        this.clearWifiTimer();
+        if (this.radarOp && this.radarOp.state === 'running' && this.radarOp.actionId === 'radar.params_set') {
+      this.radarOp = { ...this.radarOp, state: 'unknown', reason: 'disconnected_during_write' };
+    }
+    this.clearWifiTimer();
         this.emit();
         await this.refreshWifi();
       } else this.scheduleWifiFollow();
@@ -1295,7 +1309,10 @@ export class ConsoleSession {
         this.scheduleWifiFollow();
         this.emit();
       } else if (this.generation === generation && this.wifiTask?.opId === task.opId && !['succeeded', 'failed'].includes(this.wifiTask.phase)) {
-        this.clearWifiTimer();
+        if (this.radarOp && this.radarOp.state === 'running' && this.radarOp.actionId === 'radar.params_set') {
+      this.radarOp = { ...this.radarOp, state: 'unknown', reason: 'disconnected_during_write' };
+    }
+    this.clearWifiTimer();
         this.wifiTask = { ...this.wifiTask, phase: 'unknown', reason: 'session_changed' };
         this.emit();
       }
@@ -1307,6 +1324,9 @@ export class ConsoleSession {
     const task = this.wifiTask;
     if (!task || (!task.jobId && !task.opId)) return Promise.resolve({ ok: false, reason: 'nothing_to_query' });
     if (task.phase === 'querying') return Promise.resolve({ ok: false, reason: 'provision_busy' });
+    if (this.radarOp && this.radarOp.state === 'running' && this.radarOp.actionId === 'radar.params_set') {
+      this.radarOp = { ...this.radarOp, state: 'unknown', reason: 'disconnected_during_write' };
+    }
     this.clearWifiTimer();
     this.wifiTask = Object.assign({}, task, { polls: 0, reason: null, followUntil: this.now() + WIFI_FOLLOW_MS });
     return this.followWifi(this.generation, task.bootId);
@@ -1472,6 +1492,105 @@ export class ConsoleSession {
     }
   }
 
+  async setRadarEngineering(enabled) {
+    return this.runRadarOp('radar.eng_mode', { enabled: Boolean(enabled) });
+  }
+
+  async readRadarParams() {
+    return this.runRadarOp('radar.params_read', {});
+  }
+
+  async setRadarParams(params) {
+    return this.runRadarOp('radar.params_set', params || {});
+  }
+
+  async runRadarOp(actionId, params = {}) {
+    if (!this.client || !this.client.sessionLive || this.layers.protocol !== 'online') {
+      return { ok: false, reason: 'offline' };
+    }
+    const flow = this.beginFlow('radarOp');
+    if (!flow.ok) return { ok: false, reason: flow.reason };
+    const flowId = flow.id;
+    const owner = this.captureSend(flowId);
+    const opId = newOpId();
+    this.radarOp = { actionId, opId, jobId: null, state: 'running', reason: null };
+    this.emit();
+    try {
+      await this.pace();
+      if (!this.ownsSend(owner)) return { ok: false, reason: 'session_changed' };
+      let frame;
+      try {
+        frame = await this.sendWhenIdle(owner, (client) => client.request(CODE.ACTION_START, {
+          action_id: actionId,
+          op_id: opId,
+          params,
+          confirm: null,
+        }));
+      } catch (error) {
+        if (!this.ownsFlow(flowId)) return { ok: false, reason: 'session_changed' };
+        if (error && error.sent === false) {
+          const reason = error.code || error.message || 'unsent';
+          this.radarOp = { actionId, opId, jobId: null, state: 'failed', reason };
+          this.emit();
+          return { ok: false, reason };
+        }
+        this.radarOp = { actionId, opId, jobId: null, state: 'unknown', reason: error?.code || error?.message || 'unconfirmed' };
+        this.emit();
+        return { ok: false, unknown: true, reason: this.radarOp.reason };
+      }
+      if (!this.ownsSend(owner)) return { ok: false, reason: 'session_changed' };
+      const body = frame && frame.json;
+      if (!body || body.ok !== true || !body.result?.job_id) {
+        const reason = body?.error?.code || 'action_failed';
+        this.radarOp = { actionId, opId, jobId: null, state: 'failed', reason };
+        this.emit();
+        return { ok: false, reason };
+      }
+      const jobId = body.result.job_id;
+      this.radarOp = { actionId, opId, jobId, state: 'running', reason: null };
+      this.emit();
+      for (let i = 0; i < 40; i += 1) {
+        if (!this.ownsSend(owner)) {
+          this.radarOp = { actionId, opId, jobId, state: 'unknown', reason: 'session_changed' };
+          this.emit();
+          return { ok: false, unknown: true, reason: 'session_changed' };
+        }
+        let polled;
+        try {
+          polled = await this.ownedRequest(owner, CODE.JOB_GET, { job_id: jobId });
+        } catch (error) {
+          this.radarOp = { actionId, opId, jobId, state: 'unknown', reason: error?.message || 'poll_failed' };
+          this.emit();
+          return { ok: false, unknown: true, reason: this.radarOp.reason };
+        }
+        if (!this.ownsSend(owner)) return { ok: false, reason: 'session_changed' };
+        const job = polled?.json?.ok ? polled.json.result : null;
+        if (job && job.job_id) {
+          this.jobs = mergeJob(this.jobs, job);
+          if (job.state === 'succeeded') {
+            try { await this.refreshStatus(); } catch { /* status sync best-effort; verified by job */ }
+            this.radarOp = { actionId, opId, jobId, state: 'succeeded', reason: null };
+            this.emit();
+            return { ok: true, job };
+          }
+          if (job.state === 'failed') {
+            try { await this.refreshStatus(); } catch { /* keep failure reason */ }
+            const reason = job.error?.code || 'failed';
+            this.radarOp = { actionId, opId, jobId, state: 'failed', reason };
+            this.emit();
+            return { ok: false, reason, job };
+          }
+        }
+        await this.wait(200);
+      }
+      this.radarOp = { actionId, opId, jobId, state: 'unknown', reason: 'timeout' };
+      this.emit();
+      return { ok: false, unknown: true, reason: 'timeout' };
+    } finally {
+      this.endFlow(flowId);
+    }
+  }
+
   async pollJob(jobId) {
     const frame = await this.call(() => this.client.request(CODE.JOB_GET, { job_id: jobId }));
     if (!frame.json || frame.json.ok !== true) return { ok: false, reason: 'job_get_failed' };
@@ -1606,6 +1725,9 @@ export class ConsoleSession {
     this.configRevision = null;
     this.incomingConfig = null;
     this.fieldErrors = {};
+    if (this.radarOp && this.radarOp.state === 'running' && this.radarOp.actionId === 'radar.params_set') {
+      this.radarOp = { ...this.radarOp, state: 'unknown', reason: 'disconnected_during_write' };
+    }
     this.clearWifiTimer();
     if (this.wifi) this.wifi = Object.assign({}, this.wifi, { current: false, historical: true });
     this.wifiTask = null;

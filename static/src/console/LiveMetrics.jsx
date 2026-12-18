@@ -1,31 +1,47 @@
 import React from 'react';
-import { metricPresentation, visibleMetricFields } from './live-metrics.js';
+import { gateSeriesView, metricPresentation, visibleMetricFields } from './live-metrics.js';
 
-function GateBars({ gates, zh }) {
-  const move = Array.isArray(gates?.move) ? gates.move : [];
-  const still = Array.isArray(gates?.still) ? gates.still : [];
-  const count = Math.max(move.length, still.length);
-  if (!count) return null;
-  const peak = Math.max(1, ...move, ...still);
-  return <section className="py-4" data-testid="gate-energy">
-    <h4 className="mb-3 text-xs font-semibold text-slate-500 dark:text-slate-400">{zh ? '距离门能量' : 'Distance-gate energy'}{Array.isArray(gates?.move_threshold) && gates.move_threshold.length ? (zh ? ' · 阈值只读' : ' · thresholds read-only') : ''}</h4>
-    <div className="grid gap-2">
-      {Array.from({ length: count }, (_, i) => {
-        const moving = Number(move[i]) || 0;
-        const stationary = Number(still[i]) || 0;
-        return <div key={i} className="grid grid-cols-[4rem_1fr] items-center gap-2 text-xs">
-          <span className="muted">{zh ? `门 ${i}` : `Gate ${i}`}</span>
-          <span className="flex h-3 overflow-hidden rounded bg-slate-100 dark:bg-white/10">
-            <span className="bg-brand-300" style={{ width: `${Math.min(100, (moving / peak) * 100)}%` }} title={zh ? `运动 ${moving}` : `Moving ${moving}`} />
-            <span className="bg-slate-400" style={{ width: `${Math.min(100, (stationary / peak) * 100)}%` }} title={zh ? `静止 ${stationary}` : `Still ${stationary}`} />
-          </span>
-        </div>;
-      })}
+function GateBars({ gates, model, radarLink, live, zh }) {
+  const gateView = gateSeriesView(gates, model, radarLink, live);
+  if (!gateView) return null;
+  const pct = (val) => val == null ? 0 : Math.max(0, Math.min(100, (val / gateView.scale) * 100));
+  const numText = (val) => (val == null ? '—' : String(val));
+  const statusLabel = {
+    live: zh ? '实时能量' : 'Live energy',
+    disabled: zh ? '工程模式未开启 · 无逐门能量' : 'Engineering mode off · no gate energy',
+    stale: zh ? '能量已过期' : 'Energy stale',
+    missing: zh ? '无能量采样' : 'No energy samples',
+  }[gateView.energyStatus];
+  const thLabel = gateView.thresholdStatus === 'confirmed'
+    ? (zh ? '已读回阈值' : 'Confirmed thresholds')
+    : (zh ? '阈值未知' : 'Thresholds unknown');
+  return <section className="py-4" data-testid="gate-energy" data-energy-state={gateView.energyStatus} data-threshold-state={gateView.thresholdStatus}>
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <h4 className="font-semibold text-slate-500 dark:text-slate-400">{zh ? '距离门工程数据' : 'Distance-gate data'}</h4>
+      <span className="muted">{statusLabel} · {thLabel} · {zh ? `刻度 0–${gateView.scale}` : `Scale 0–${gateView.scale}`}</span>
     </div>
+    {gateView.rows.length > 0 && <div className="grid gap-2">
+      {gateView.rows.map((row) => <div key={row.gate} className="grid grid-cols-[4rem_1fr_auto] items-center gap-2 text-xs" data-gate={row.gate}>
+        <span className="muted">{zh ? `门 ${row.gate}` : `Gate ${row.gate}`}</span>
+        <div className="space-y-1">
+          <div className="flex h-2.5 overflow-hidden rounded bg-slate-100 dark:bg-white/10">
+            {row.move != null && <span className="bg-brand-300" style={{ width: `${pct(row.move)}%` }} title={(gateView.singleEnergy ? (zh ? '能量' : 'Energy') : (zh ? '运动' : 'Moving')) + ` ${row.move}`} />}
+          </div>
+          {!gateView.singleEnergy && <div className="flex h-2 overflow-hidden rounded bg-slate-100 dark:bg-white/10">
+            {row.still != null && <span className="bg-slate-400" style={{ width: `${pct(row.still)}%` }} title={(zh ? '静止' : 'Still') + ` ${row.still}`} />}
+          </div>}
+        </div>
+        <span className="muted whitespace-nowrap tabular-nums">
+          {gateView.singleEnergy
+            ? `${zh ? '能' : 'E'} ${numText(row.move)} · ${zh ? '动阈' : 'M-Th'} ${numText(row.moveTh)} · ${zh ? '静阈' : 'S-Th'} ${numText(row.stillTh)}`
+            : `${zh ? '动' : 'M'} ${numText(row.move)}/${numText(row.moveTh)} · ${zh ? '静' : 'S'} ${numText(row.still)}/${numText(row.stillTh)}`}
+        </span>
+      </div>)}
+    </div>}
   </section>;
 }
 
-export default function LiveMetrics({ reading, rows, model, language, t, capabilities = [], rawMetrics = {}, gates = null }) {
+export default function LiveMetrics({ reading, rows, model, language, t, capabilities = [], rawMetrics = {}, gates = null, radarLink = 'healthy' }) {
   const zh = language === 'zh';
   const fields = visibleMetricFields(reading, capabilities, rawMetrics)
     .map(field => metricPresentation(field, language, t.states, model, Number.isInteger(rawMetrics?.['areas.configured']?.value) ? rawMetrics['areas.configured'].value : null));
@@ -82,7 +98,7 @@ export default function LiveMetrics({ reading, rows, model, language, t, capabil
     help: zh ? '当前帧目标数量，不是人数统计或持续身份' : 'Targets in this frame, not a person count or persistent identities',
   });
   return <div className="divide-y divide-slate-200 border-t border-slate-200 px-4 text-sm dark:divide-white/10 dark:border-white/10" data-testid="live-metrics">
-    <GateBars gates={gates} zh={zh} />
+    <GateBars gates={gates} model={model} radarLink={radarLink} live={reading.live && !reading.historical} zh={zh} />
     {groups.filter(group => group.items.length).map(group => <section key={group.id} className="py-4" data-testid={'metrics-' + group.id}>
       <h4 className="mb-3 text-xs font-semibold text-slate-500 dark:text-slate-400">{group.title}</h4>
       <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
