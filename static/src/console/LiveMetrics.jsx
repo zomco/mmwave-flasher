@@ -8,7 +8,7 @@ function GateBars({ gates, zh }) {
   if (!count) return null;
   const peak = Math.max(1, ...move, ...still);
   return <section className="py-4" data-testid="gate-energy">
-    <h4 className="mb-3 text-xs font-semibold text-slate-500 dark:text-slate-400">{zh ? '距离门能量' : 'Distance-gate energy'}</h4>
+    <h4 className="mb-3 text-xs font-semibold text-slate-500 dark:text-slate-400">{zh ? '距离门能量' : 'Distance-gate energy'}{Array.isArray(gates?.move_threshold) && gates.move_threshold.length ? (zh ? ' · 阈值只读' : ' · thresholds read-only') : ''}</h4>
     <div className="grid gap-2">
       {Array.from({ length: count }, (_, i) => {
         const moving = Number(move[i]) || 0;

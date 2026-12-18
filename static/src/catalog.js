@@ -21,7 +21,7 @@ export function capabilityLines(radar, language) {
   if (oneD) lines.push(zh ? '固件计算近区域、远区域和距离过滤，并与原始存在分开显示' : 'Firmware reports near and far bands and the range filter separately from raw presence');
   else if (radar?.id === 'r60abd1') lines.push(zh ? '运动、体动、呼吸、心率和睡眠。睡眠大约每 10 分钟上报，不是医疗测量' : 'Motion, body movement, breathing, heart rate and sleep. Sleep is reported about every 10 minutes and is not medical');
   else lines.push(zh ? '已配置的区域占用会显示；没配置的区域不会写成无人' : 'Configured area occupancy is shown; an unconfigured area is not called empty');
-  if (GATE_MODELS.has(radar?.id)) lines.push(zh ? '工程数据里的距离门能量可在实时页查看。连接时不会自动改模组参数' : 'Per-gate energy from engineering data is shown live. Connecting does not change module settings');
+  if (GATE_MODELS.has(radar?.id)) lines.push(zh ? '距离门能量和已读回的阈值在实时页只读显示。网页连接不会改写阈值、波特率或恢复出厂' : 'Gate energy and thresholds already read back are shown read-only. Connecting does not rewrite thresholds, baud rate, or factory settings');
   lines.push(oneD
     ? (zh ? '可在网页写入安装姿态和近远距离。没有二维多边形配置' : 'The page can save installation and near/far range. There is no polygon editor')
     : (zh ? '可在网页写入安装、边界和该型号支持的区域' : 'The page can save installation, the boundary and the areas this model supports'));
