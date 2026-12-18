@@ -20,6 +20,35 @@ const manifestBody = JSON.stringify({
 });
 const goodHash = createHash('sha256').update(manifestBody).digest('hex');
 const badHash = '0'.repeat(64);
+const stableManifestPath = '/firmware/v1.0.0/r60abd1-ESP32-C3/manifest.json';
+const stableManifestBody = JSON.stringify({
+  name: 'mmwave.r60abd1',
+  version: 'v1.0.0',
+  builds: [{ chipFamily: 'ESP32-C3', parts: [{ path: 'firmware.factory.bin', offset: 0 }] }],
+});
+const stableHash = createHash('sha256').update(stableManifestBody).digest('hex');
+
+function stableIndex() {
+  return JSON.stringify({
+    schemaVersion: 1,
+    releases: [{
+      id: 'v1.0.0',
+      version: 'v1.0.0',
+      channel: 'stable',
+      hardwareTested: false,
+      hardwareTestEvidence: '',
+      sourceCommit: 'b'.repeat(40),
+      publishedAt: '2026-12-18T00:00:00.000Z',
+      firmware: [{
+        radarId: 'r60abd1',
+        chipFamily: 'ESP32-C3',
+        boardIds: ['esp32-c3-supermini'],
+        manifest: stableManifestPath.slice(1),
+        manifestSha256: stableHash,
+      }],
+    }],
+  });
+}
 
 function releaseIndex(hash) {
   return JSON.stringify({
@@ -171,6 +200,48 @@ test('a bad manifest checksum keeps flashing disabled', async () => {
   }
 });
 
+test('an untested Stable release needs an explicit choice and a confirmation', async () => {
+  const executable = findBrowser();
+  assert.ok(executable, 'set MWCP_CHROME or install Chrome/Chromium');
+  const outDir = await buildOnce();
+  const server = await serve(outDir, { releases: stableIndex(), manifest: stableManifestBody, manifestPath: stableManifestPath });
+  const session = await openPage(executable, server.port);
+  const socket = session.socket;
+  try {
+    await waitForText(socket, { timeoutMs: 8000, commandTimeoutMs: 1000, match: '选择雷达' });
+    await click(socket, 'R60ABD1');
+    await click(socket, '继续');
+    await click(socket, 'ESP32-C3 Super Mini');
+    await click(socket, '继续');
+
+    const selected = await evaluate(socket, '(() => { const select = document.querySelector("select.field"); return select ? select.value : "missing"; })()');
+    assert.equal(selected, '', 'Stable must not be selected by default');
+    const idle = await installState(socket);
+    assert.equal(idle.custom, false);
+    assert.equal(idle.disabled, true);
+
+    const chosen = await evaluate(socket, '(() => { const select = document.querySelector("select.field"); if (!select) return "missing"; const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value").set; setter.call(select, "v1.0.0"); select.dispatchEvent(new Event("change", { bubbles: true })); return select.value; })()');
+    assert.equal(chosen, 'v1.0.0');
+    await waitForText(socket, { timeoutMs: 4000, commandTimeoutMs: 1000, match: 'v1.0.0' });
+    const unconfirmed = await waitInstall(socket, (state) => !state.custom && state.disabled === true, 4000);
+    assert.equal(unconfirmed.custom, false);
+    assert.equal(unconfirmed.manifest, '');
+
+    const ticked = await evaluate(socket, '(() => { const box = document.querySelector("label.check-row input[type=checkbox]"); if (!box) return "missing"; box.click(); return box.checked; })()');
+    assert.equal(ticked, true);
+    const ready = await waitInstall(socket, (state) => state.custom && state.disabled === false && state.manifest.indexOf(stableManifestPath) >= 0, 8000);
+    assert.equal(ready.manifest, 'http://127.0.0.1:' + server.port + stableManifestPath);
+
+    await evaluate(socket, '(() => { const box = document.querySelector("label.check-row input[type=checkbox]"); box.click(); })()');
+    const revoked = await waitInstall(socket, (state) => !state.custom && state.disabled === true, 4000);
+    assert.equal(revoked.custom, false);
+  } finally {
+    session.socket.close();
+    await session.browser.close();
+    await server.close();
+  }
+});
+
 async function openPage(executable, port) {
   const debugPort = await freePort();
   const profile = mkdtempSync(join(tmpdir(), 'mwcp-flash-chrome-'));
@@ -290,7 +361,7 @@ function serve(dir, overlay) {
       response.end(overlay.releases);
       return;
     }
-    if (url.pathname === manifestPath) {
+    if (url.pathname === (overlay.manifestPath || manifestPath)) {
       response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       response.end(overlay.manifest);
       return;

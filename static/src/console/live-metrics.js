@@ -9,6 +9,7 @@ const definitions = {
   'body.movement': ['体动幅度', 'Body movement', '', '雷达上报的体动指数（0–100）', 'Radar-reported movement index (0–100)'],
   'sleep.state': ['睡眠状态', 'Sleep state', '', '雷达估计的睡眠状态，非医疗判断', 'Radar-estimated sleep state; not a medical assessment'],
   'areas.occupancy': ['区域占用', 'Area occupancy', '', '固件根据配置的区域判断是否有人', 'Presence within areas configured in firmware'],
+  'presence.enhanced': ['增强存在', 'Enhanced presence', '', '固件按距离过滤和区域算出的存在结果，可能与原始存在不同', 'Firmware presence after range filtering and areas; it can differ from raw presence'],
   'motion.moving_energy': ['运动目标能量', 'Moving target energy', '', '雷达上报的运动目标回波能量，不是距离', 'Radar-reported moving target return energy, not distance'],
   'motion.still_energy': ['静止目标能量', 'Stationary target energy', '', '雷达上报的静止目标回波能量，不是距离', 'Radar-reported stationary target return energy, not distance'],
 };
@@ -42,6 +43,9 @@ export function metricPresentation(field, language, states, model = '', configur
         value = field.value.length ? field.value.map((v, i) => (zh ? '区域 ' : 'Area ') + (i + 1) + ' · ' + occupied(v)).join(' / ') : (zh ? '无区域结果' : 'No area results');
       }
     }
+    if (field.key === 'presence.enhanced' && Number.isInteger(field.value)) {
+      value = field.value === 1 ? (zh ? '有人' : 'Present') : (zh ? '无人' : 'Nobody');
+    }
     // Numeric enum meanings are model-specific, never extrapolate to other radar models.
     if (String(model).toUpperCase() === 'R60ABD1') {
       const enums = {
@@ -53,7 +57,8 @@ export function metricPresentation(field, language, states, model = '', configur
     if (d?.[2] && typeof field.value === 'number') value += ' ' + (zh ? d[2] : d[2] === '次/分' ? (field.key === 'heart_rate' ? 'bpm' : 'breaths/min') : d[2]);
   }
   const category = ['distance.cm', 'motion.state', 'diagnostics.local_z', 'speed.cm_s'].includes(field.key) ? 'basic' : 'advanced';
-  return { key: field.key, label, help, value, category, group: field.key.startsWith('areas.') ? 'enhanced' : d ? 'native' : 'extension' };
+  const group = field.key.startsWith('areas.') || field.key === 'presence.enhanced' ? 'enhanced' : d ? 'native' : 'extension';
+  return { key: field.key, label, help, value, category, group };
 }
 
 /** Capability denials and raw unsupported quality also apply to history. */
@@ -65,6 +70,8 @@ export function visibleMetricFields(reading, capabilities = [], rawMetrics = {})
     }
   }
   return [...fields.values()].filter(field =>
+    field.key !== 'areas.configured'
+    &&
     !capabilities.some(cap => cap.id === field.key && cap.supported === false)
     && field.state !== 'unsupported' && rawMetrics?.[field.key]?.quality !== 'unsupported');
 }
