@@ -108,6 +108,15 @@ test('software-only Stable is explicit and hardware-tested Stable is the default
   assert.equal(defaultRelease([stable, make()]), '');
   assert.equal(defaultRelease([{ ...stable, hardwareTested: true, hardwareTestEvidence: 'bench' }]), '');
   assert.throws(() => parseReleaseIndex({ schemaVersion: 1, releases: [{ ...stable, hardwareTested: 1 }] }));
+  const historical = JSON.stringify({ name: 'mmwave-radar.rd03e', version: 'v1.0.0', builds: [{ chipFamily: 'ESP32-C3', parts: [{ path: 'firmware.factory.bin', offset: 0 }] }] });
+  const bytes = new TextEncoder().encode(historical);
+  const hash = Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('hex');
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) });
+  const rd03e = { version: 'v1.0.0', binaryVersion: 'v1.0.0', firmware: { radarId: 'rd03e', chipFamily: 'ESP32-C3', manifest: 'firmware/v1.0.0/rd03e-ESP32-C3/manifest.json', manifestSha256: hash } };
+  assert.match(await verifyManifest(rd03e, 'https://example.test/'), /rd03e-ESP32-C3/);
+  await assert.rejects(() => verifyManifest({ ...rd03e, firmware: { ...rd03e.firmware, radarId: 'ld2450', manifest: 'firmware/v1.0.0/ld2450-ESP32-C3/manifest.json' } }, 'https://example.test/'));
+  globalThis.fetch = previousFetch;
   await assert.rejects(() => verifyManifest({
     version: 'v1.0.0',
     binaryVersion: 'v1.0.0',

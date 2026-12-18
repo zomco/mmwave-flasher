@@ -285,7 +285,7 @@ function Recording({ t, u, snap, recordState, recording, confirmDiscard, confirm
 
 function Live({ t, u, snap, rows, reading }) {
   const oneD = rows.some((row) => row.oneD) || snap.identity?.dimension === '1D';
-  const metrics = <LiveMetrics reading={reading} rows={rows} model={snap.identity?.configured_model} capabilities={snap.capabilities} rawMetrics={snap.telemetry?.metrics} language={u === presentation.zh ? 'zh' : 'en'} t={t}/>;
+  const metrics = <LiveMetrics reading={reading} rows={rows} model={snap.identity?.configured_model} capabilities={snap.capabilities} rawMetrics={snap.telemetry?.metrics} gates={snap.telemetry?.gates} language={u === presentation.zh ? 'zh' : 'en'} t={t}/>;
   return <div>
     {reading.historical && <p className="notice mb-4" role="status">{t.historical}</p>}
     <div className="grid gap-4">

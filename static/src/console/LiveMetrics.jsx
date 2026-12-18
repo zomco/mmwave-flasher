@@ -1,10 +1,34 @@
 import React from 'react';
 import { metricPresentation, visibleMetricFields } from './live-metrics.js';
 
-export default function LiveMetrics({ reading, rows, model, language, t, capabilities = [], rawMetrics = {} }) {
+function GateBars({ gates, zh }) {
+  const move = Array.isArray(gates?.move) ? gates.move : [];
+  const still = Array.isArray(gates?.still) ? gates.still : [];
+  const count = Math.max(move.length, still.length);
+  if (!count) return null;
+  const peak = Math.max(1, ...move, ...still);
+  return <section className="py-4" data-testid="gate-energy">
+    <h4 className="mb-3 text-xs font-semibold text-slate-500 dark:text-slate-400">{zh ? '距离门能量' : 'Distance-gate energy'}</h4>
+    <div className="grid gap-2">
+      {Array.from({ length: count }, (_, i) => {
+        const moving = Number(move[i]) || 0;
+        const stationary = Number(still[i]) || 0;
+        return <div key={i} className="grid grid-cols-[4rem_1fr] items-center gap-2 text-xs">
+          <span className="muted">{zh ? `门 ${i}` : `Gate ${i}`}</span>
+          <span className="flex h-3 overflow-hidden rounded bg-slate-100 dark:bg-white/10">
+            <span className="bg-brand-300" style={{ width: `${Math.min(100, (moving / peak) * 100)}%` }} title={zh ? `运动 ${moving}` : `Moving ${moving}`} />
+            <span className="bg-slate-400" style={{ width: `${Math.min(100, (stationary / peak) * 100)}%` }} title={zh ? `静止 ${stationary}` : `Still ${stationary}`} />
+          </span>
+        </div>;
+      })}
+    </div>
+  </section>;
+}
+
+export default function LiveMetrics({ reading, rows, model, language, t, capabilities = [], rawMetrics = {}, gates = null }) {
   const zh = language === 'zh';
   const fields = visibleMetricFields(reading, capabilities, rawMetrics)
-    .map(field => metricPresentation(field, language, t.states, model));
+    .map(field => metricPresentation(field, language, t.states, model, Number.isInteger(rawMetrics?.['areas.configured']?.value) ? rawMetrics['areas.configured'].value : null));
   const groups = [
     { id: 'basic', title: zh ? '雷达原生 · 基础数据' : 'Radar · Basic data', items: [] },
     { id: 'advanced', title: zh ? '雷达原生 · 高级数据' : 'Radar · Advanced data', items: [] },
@@ -58,6 +82,7 @@ export default function LiveMetrics({ reading, rows, model, language, t, capabil
     help: zh ? '当前帧目标数量，不是人数统计或持续身份' : 'Targets in this frame, not a person count or persistent identities',
   });
   return <div className="divide-y divide-slate-200 border-t border-slate-200 px-4 text-sm dark:divide-white/10 dark:border-white/10" data-testid="live-metrics">
+    <GateBars gates={gates} zh={zh} />
     {groups.filter(group => group.items.length).map(group => <section key={group.id} className="py-4" data-testid={'metrics-' + group.id}>
       <h4 className="mb-3 text-xs font-semibold text-slate-500 dark:text-slate-400">{group.title}</h4>
       <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">

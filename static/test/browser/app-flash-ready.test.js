@@ -14,7 +14,7 @@ import { connectCdp, waitForText } from '../cdp-client.js';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const manifestPath = '/firmware/v1.0.0-beta.1/r60abd1-ESP32-C3/manifest.json';
 const manifestBody = JSON.stringify({
-  name: 'QA fixture, not a firmware image',
+  name: 'mmwave.r60abd1',
   version: 'v1.0.0-beta.1',
   builds: [{ chipFamily: 'ESP32-C3', parts: [{ path: 'firmware.factory.bin', offset: 0 }] }],
 });

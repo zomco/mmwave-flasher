@@ -69,7 +69,10 @@ export async function verifyManifest(release, base, signal) {
   let manifest;
   try { manifest = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new Error('Invalid flash manifest'); }
   if (manifest.version !== (release.binaryVersion || release.version)) throw new Error('Firmware version mismatch');
-  if (manifest.name && manifest.name !== `mmwave.${release.firmware.radarId}` && manifest.name !== release.firmware.radarId) {
+  const allowedNames = release.firmware.radarId === 'rd03e'
+    ? ['mmwave-radar.rd03e', 'mmwave.rd03e', 'rd03e']
+    : [`mmwave.${release.firmware.radarId}`, release.firmware.radarId];
+  if (manifest.name && !allowedNames.includes(manifest.name)) {
     throw new Error('Manifest identity does not match the selected radar');
   }
   const build = manifest.builds?.find((b) => b.chipFamily === release.firmware.chipFamily);

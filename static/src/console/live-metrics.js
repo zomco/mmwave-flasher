@@ -13,7 +13,7 @@ const definitions = {
   'motion.still_energy': ['静止目标能量', 'Stationary target energy', '', '雷达上报的静止目标回波能量，不是距离', 'Radar-reported stationary target return energy, not distance'],
 };
 
-export function metricPresentation(field, language, states, model = '') {
+export function metricPresentation(field, language, states, model = '', configured = null) {
   const zh = language === 'zh', d = definitions[field.key];
   const label = d ? d[zh ? 0 : 1] : (zh ? '其他测量' : 'Additional measurement') + ' · ' + field.key;
   const help = d ? d[zh ? 3 : 4] : (zh ? '设备扩展字段，含义由固件定义' : 'Device extension; meaning defined by firmware');
@@ -23,9 +23,20 @@ export function metricPresentation(field, language, states, model = '') {
     if (field.key === 'areas.occupancy') {
       const occupied = v => v === true ? (zh ? '有人' : 'Occupied') : v === false ? (zh ? '无人' : 'Clear') : (states.unknown || '—');
       if (typeof field.value === 'boolean') value = occupied(field.value);
-      else if (Number.isInteger(field.value) && field.value >= 0 && field.value <= 7) {
-        const count = String(model).toUpperCase().startsWith('LD241') || ['LD2420', 'RD03E'].includes(String(model).toUpperCase()) ? 2 : 3;
-        value = Array.from({ length: count }, (_, i) => (zh ? '区域 ' : 'Area ') + (i + 1) + ' · ' + occupied(Boolean(field.value & (1 << i)))).join(' / ');
+      else if (Number.isInteger(field.value) && field.value >= 0 && field.value <= 7 && field.key === 'areas.occupancy') {
+        const oneD = /^(LD241|LD2420|RD03E)/i.test(String(model));
+        const mask = Number.isInteger(configured) ? configured : null;
+        const labels = oneD ? (zh ? ['近区域', '远区域'] : ['Near', 'Far']) : [1, 2, 3].map((n) => (zh ? '区域 ' : 'Area ') + n);
+        const parts = [];
+        labels.forEach((label, i) => {
+          const on = Boolean(field.value & (1 << i));
+          if (mask == null) {
+            parts.push(label + ' · ' + (on ? occupied(true) : (states.unknown || '—')));
+          } else if (mask & (1 << i)) {
+            parts.push(label + ' · ' + occupied(on));
+          }
+        });
+        value = parts.length ? parts.join(' / ') : (zh ? '未配置区域' : 'No areas configured');
       }
       else if (Array.isArray(field.value) && field.value.every(v => typeof v === 'boolean' || v === null)) {
         value = field.value.length ? field.value.map((v, i) => (zh ? '区域 ' : 'Area ') + (i + 1) + ' · ' + occupied(v)).join(' / ') : (zh ? '无区域结果' : 'No area results');
