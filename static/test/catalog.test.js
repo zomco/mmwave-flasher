@@ -1,9 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { radars, boards, previewRadars, safeAssetPath, parseReleaseIndex, compatibleReleases, candidateReleases, defaultRelease, verifyManifest } from '../src/catalog.js';
+import { radars, boards, previewRadars, safeAssetPath, parseReleaseIndex, compatibleReleases, candidateReleases, defaultRelease, verifyManifest, capabilityLines } from '../src/catalog.js';
 const make = (channel = 'alpha') => ({ id: `v1.0.0-${channel}.1`, version: `v1.0.0-${channel}.1`, channel, sourceCommit: 'a'.repeat(40), publishedAt: '2026-10-12T10:00:00Z', firmware: [{ radarId: 'r60abd1', chipFamily: 'ESP32-C3', boardIds: ['esp32-c3-supermini'], manifest: `firmware/v1.0.0-${channel}.1/r60abd1-ESP32-C3/manifest.json`, manifestSha256: 'b'.repeat(64) }] });
 const releaseFor = (radarId, channel = 'alpha') => ({ ...make(channel), firmware: [{ ...make(channel).firmware[0], radarId }] });
 
+test('the model page states what a 1D radar can and cannot do', () => {
+  const ld2410b = radars.find((radar) => radar.id === 'ld2410b');
+  const text = capabilityLines(ld2410b, 'zh').join('\n');
+  assert.match(text, /近区域/);
+  assert.match(text, /没有二维多边形/);
+  assert.match(text, /距离门能量/);
+  assert.equal(capabilityLines(ld2410b, 'zh').some((line) => line.includes('真机验收')), true);
+});
 test('only Completed 1D/2D ESP32-C3 hardware is listed', () => {
   assert.ok(radars.length);
   assert.deepEqual(radars.map((r) => r.id), ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s', 'rd03e', 'ld2412']);

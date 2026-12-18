@@ -1,6 +1,6 @@
 import React, { useId } from 'react';
 import { radarVisual } from './radar-visual';
-import { textFor } from './catalog';
+import { capabilityLines, textFor } from './catalog';
 
 const degrees = angle => angle * Math.PI / 180;
 const origin = [160, 216];
@@ -127,6 +127,10 @@ export default function RadarDetails({ radar, language, t }) {
       </div>)}
     </dl>
     {radar.detectionSummary && <p className="muted mt-3 text-xs leading-5">{textFor(radar.detectionSummary, language)}</p>}
+    <ul className="mt-3 grid gap-1 text-xs leading-5" data-testid="radar-capabilities">
+      {capabilityLines(radar, language).map((line) => <li key={line}>{line}</li>)}
+    </ul>
+    {radar.limitations && <p className="muted mt-2 text-xs leading-5">{textFor(radar.limitations, language)}</p>}
     <div className="mt-4 flex flex-wrap gap-4 border-t border-slate-200 pt-3 text-xs dark:border-white/10">
       {radar.specificationSource?.url && <a className="text-link" href={radar.specificationSource.url} target="_blank" rel="noreferrer">{t.specs.source} ↗</a>}
       <a className="text-link" href={radar.docs} target="_blank" rel="noreferrer">{t.docs} ↗</a>

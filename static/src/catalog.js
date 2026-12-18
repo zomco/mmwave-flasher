@@ -9,6 +9,26 @@ export function previewRadars(candidate) {
 }
 export const boards = catalog.boards.filter((b) => b.chipFamily === 'ESP32-C3' && b.uart.tx === 21 && b.uart.rx === 20);
 export const textFor = (value, language) => value?.[language] ?? value?.en ?? '';
+const GATE_MODELS = new Set(['ld2410b', 'ld2410c', 'ld2412', 'ld2420']);
+export function capabilityLines(radar, language) {
+  const zh = language === 'zh';
+  const oneD = radar?.dimension === '1D';
+  const lines = [
+    oneD
+      ? (zh ? '一维径向距离，页面不画真实平面坐标' : 'Radial distance only; the page does not invent a floor plan')
+      : (zh ? '二维坐标和速度；目标编号不是稳定的人物身份' : 'Plan coordinates and speed; a target slot is not a stable identity'),
+  ];
+  if (oneD) lines.push(zh ? '固件计算近区域、远区域和距离过滤，并与原始存在分开显示' : 'Firmware reports near and far bands and the range filter separately from raw presence');
+  else if (radar?.id === 'r60abd1') lines.push(zh ? '运动、体动、呼吸、心率和睡眠。睡眠大约每 10 分钟上报，不是医疗测量' : 'Motion, body movement, breathing, heart rate and sleep. Sleep is reported about every 10 minutes and is not medical');
+  else lines.push(zh ? '已配置的区域占用会显示；没配置的区域不会写成无人' : 'Configured area occupancy is shown; an unconfigured area is not called empty');
+  if (GATE_MODELS.has(radar?.id)) lines.push(zh ? '工程数据里的距离门能量可在实时页查看。连接时不会自动改模组参数' : 'Per-gate energy from engineering data is shown live. Connecting does not change module settings');
+  lines.push(oneD
+    ? (zh ? '可在网页写入安装姿态和近远距离。没有二维多边形配置' : 'The page can save installation and near/far range. There is no polygon editor')
+    : (zh ? '可在网页写入安装、边界和该型号支持的区域' : 'The page can save installation, the boundary and the areas this model supports'));
+  lines.push(zh ? 'HA 卡片显示存在和位置。未知或不可用不是无人' : 'The Home Assistant card shows presence and position. Unknown is not nobody');
+  lines.push(zh ? '这是软件发布，本轮没有真机验收' : 'This is a software release. It has not been accepted on hardware');
+  return lines;
+}
 export function safeAssetPath(path) {
   return typeof path === 'string' && /^[a-zA-Z0-9_./-]+$/.test(path) && !path.startsWith('/') && !path.split('/').some((p) => p === '..' || p === '.' || p === '');
 }
