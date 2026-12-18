@@ -1,19 +1,80 @@
 import React, { useEffect, useState } from 'react';
 import { RADAR_PARAM_SPECS as MODEL_SPECS, validateRadarParamDraft } from './live-metrics.js';
 
-function buildRadarParamsDiff(initial, draft) {
+const SCALAR_KEYS = ['min_gate', 'max_gate', 'max_moving_gate', 'max_still_gate', 'unmanned_duration_s', 'out_polarity'];
+
+function cloneValues(values) {
+  if (!values) return null;
+  return {
+    ...values,
+    move_threshold: Array.isArray(values.move_threshold) ? [...values.move_threshold] : [],
+    still_threshold: Array.isArray(values.still_threshold) ? [...values.still_threshold] : [],
+  };
+}
+
+export function buildRadarParamsDiff(initial, draft) {
   if (!initial || !draft) return {};
   const payload = {};
-  for (const key of ['min_gate', 'max_gate', 'max_moving_gate', 'max_still_gate', 'unmanned_duration_s', 'out_polarity']) {
+  for (const key of SCALAR_KEYS) {
     if (draft[key] != null && draft[key] !== initial[key]) payload[key] = draft[key];
   }
-  if (Array.isArray(draft.move_threshold) && JSON.stringify(draft.move_threshold) !== JSON.stringify(initial.move_threshold)) {
-    payload.move_threshold = [...draft.move_threshold];
-  }
-  if (Array.isArray(draft.still_threshold) && JSON.stringify(draft.still_threshold) !== JSON.stringify(initial.still_threshold)) {
-    payload.still_threshold = [...draft.still_threshold];
+  for (const arrKey of ['move_threshold', 'still_threshold']) {
+    if (!Array.isArray(draft[arrKey])) continue;
+    const initArr = Array.isArray(initial[arrKey]) ? initial[arrKey] : [];
+    const sparse = Array.from({ length: draft[arrKey].length }, (_, i) => (
+      draft[arrKey][i] != null && draft[arrKey][i] !== initArr[i] ? draft[arrKey][i] : null
+    ));
+    if (sparse.some(v => v != null)) payload[arrKey] = sparse;
   }
   return payload;
+}
+
+export function buildRadarParamsBase(initial, diff) {
+  if (!initial || !diff) return null;
+  const base = {};
+  for (const key of SCALAR_KEYS) {
+    if (diff[key] != null && initial[key] != null) base[key] = initial[key];
+  }
+  for (const arrKey of ['move_threshold', 'still_threshold']) {
+    if (!Array.isArray(diff[arrKey])) continue;
+    const initArr = Array.isArray(initial[arrKey]) ? initial[arrKey] : [];
+    const sparse = diff[arrKey].map((v, i) => (v != null && initArr[i] != null ? initArr[i] : null));
+    if (sparse.some(v => v != null)) base[arrKey] = sparse;
+  }
+  return Object.keys(base).length ? base : null;
+}
+
+export function findRadarParamsConflict(editedBase, latestLoaded, diff) {
+  if (!editedBase || !latestLoaded || !diff) return [];
+  const conflicts = [];
+  for (const key of SCALAR_KEYS) {
+    if (diff[key] != null && latestLoaded[key] !== editedBase[key]) conflicts.push(key);
+  }
+  for (const arrKey of ['move_threshold', 'still_threshold']) {
+    if (!Array.isArray(diff[arrKey])) continue;
+    for (let i = 0; i < diff[arrKey].length; i++) {
+      if (diff[arrKey][i] != null && latestLoaded[arrKey]?.[i] !== editedBase[arrKey]?.[i]) {
+        conflicts.push(`${arrKey}[${i}]`);
+      }
+    }
+  }
+  return conflicts;
+}
+
+function rebaseRadarDraft(editedBase, latestLoaded, draft) {
+  if (!editedBase || !latestLoaded || !draft) return cloneValues(latestLoaded);
+  const diff = buildRadarParamsDiff(editedBase, draft);
+  const next = cloneValues(latestLoaded);
+  for (const key of SCALAR_KEYS) {
+    if (diff[key] != null) next[key] = diff[key];
+  }
+  for (const arrKey of ['move_threshold', 'still_threshold']) {
+    if (!Array.isArray(diff[arrKey]) || !Array.isArray(next[arrKey])) continue;
+    for (let i = 0; i < diff[arrKey].length; i++) {
+      if (diff[arrKey][i] != null) next[arrKey][i] = diff[arrKey][i];
+    }
+  }
+  return next;
 }
 
 export default function RadarParamsPanel({ u, session, snap, locked }) {
@@ -24,23 +85,50 @@ export default function RadarParamsPanel({ u, session, snap, locked }) {
   const loaded = rp?.values || null;
   const op = snap.radarOp;
   const busy = op?.state === 'running';
+  const [baseState, setBaseState] = useState(null);
   const [draft, setDraft] = useState(null);
-  const stamp = `${snap.generation}:${rp?.read_ms ?? 'none'}:${JSON.stringify(loaded)}`;
+  const [conflict, setConflict] = useState(null);
+  const [abandonWarn, setAbandonWarn] = useState(false);
+  const loadedStamp = `${snap.generation}:${model}:${rp?.read_ms ?? 'none'}:${JSON.stringify(loaded)}`;
 
   useEffect(() => {
-    setDraft(loaded ? {
-      ...loaded,
-      move_threshold: Array.isArray(loaded.move_threshold) ? [...loaded.move_threshold] : [],
-      still_threshold: Array.isArray(loaded.still_threshold) ? [...loaded.still_threshold] : [],
-    } : null);
-  }, [stamp]);
+    if (!loaded) {
+      setBaseState(null);
+      setDraft(null);
+      setConflict(null);
+      return;
+    }
+    if (!baseState || baseState.gen !== snap.generation || baseState.model !== model || !draft) {
+      setBaseState({ gen: snap.generation, model, values: cloneValues(loaded) });
+      setDraft(cloneValues(loaded));
+      setConflict(null);
+      if (baseState?.gen !== snap.generation) setAbandonWarn(false);
+      return;
+    }
+    const currentDiff = buildRadarParamsDiff(baseState.values, draft);
+    if (!Object.keys(currentDiff).length) {
+      setBaseState({ gen: snap.generation, model, values: cloneValues(loaded) });
+      setDraft(cloneValues(loaded));
+      setConflict(null);
+      return;
+    }
+    const found = findRadarParamsConflict(baseState.values, loaded, currentDiff);
+    if (found.length > 0) {
+      setConflict(found);
+      return;
+    }
+    setConflict(null);
+    setDraft(rebaseRadarDraft(baseState.values, loaded, draft));
+    setBaseState({ gen: snap.generation, model, values: cloneValues(loaded) });
+  }, [loadedStamp]);
 
   const supportsEng = Boolean(eng?.supported || snap.actions?.some(a => a.action_id === 'radar.eng_mode'));
   const supportsRead = Boolean(rp?.supported || snap.actions?.some(a => a.action_id === 'radar.params_read'));
   const supportsWrite = Boolean(spec && snap.actions?.some(a => a.action_id === 'radar.params_set'));
   const validation = draft && spec ? validateRadarParamDraft(model, draft) : { ok: false };
-  const diff = buildRadarParamsDiff(loaded, draft);
+  const diff = buildRadarParamsDiff(baseState?.values || loaded, draft);
   const hasChanges = Object.keys(diff).length > 0;
+  const writeUnknown = op?.state === 'unknown' && op?.actionId === 'radar.params_set';
   const statusText = op?.state === 'unknown' ? u.radarParamStates.unknown
     : op?.state === 'succeeded' && op?.actionId === 'radar.params_set' ? u.radarParamStates.verified
       : op?.state === 'failed' ? `${u.radarParamStates.failed}${op.reason ? ` (${op.reason})` : ''}`
@@ -81,8 +169,26 @@ export default function RadarParamsPanel({ u, session, snap, locked }) {
       </div>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="secondary-button" disabled={locked || busy}
-          onClick={() => session.readRadarParams()}>{u.radarRead}</button>
+          onClick={async () => {
+            setConflict(null);
+            setAbandonWarn(false);
+            const res = await session.readRadarParams();
+            if (res?.ok && session.status?.radar_params?.values) {
+              const latest = cloneValues(session.status.radar_params.values);
+              setBaseState({ gen: snap.generation, model, values: latest });
+              setDraft(cloneValues(latest));
+            }
+          }}>{u.radarRead}</button>
+        {writeUnknown && <>
+          <button type="button" className="primary-button" disabled={locked || busy}
+            onClick={() => session.recoverRadarOp()}>{u.radarCheckResult}</button>
+          <button type="button" className="secondary-button" disabled={busy}
+            onClick={() => { setAbandonWarn(true); session.abandonRadarOp(); }}>{u.radarAbandon}</button>
+        </>}
       </div>
+      {writeUnknown && <p role="alert" data-testid="radar-unknown-banner" className="text-sm text-amber-700 dark:text-amber-300">{u.radarUnknownBanner}</p>}
+      {abandonWarn && !writeUnknown && <p role="status" data-testid="radar-abandoned-banner" className="text-sm text-amber-700 dark:text-amber-300">{u.radarAbandoned}</p>}
+      {conflict && conflict.length > 0 && <p role="alert" data-testid="radar-conflict-banner" className="text-sm text-red-600">{u.radarConflict} ({conflict.join(', ')})</p>}
       {draft && <>
         <div className="grid gap-3 sm:grid-cols-2">
           {spec.basic.map(([key, min, max]) => (
@@ -113,14 +219,16 @@ export default function RadarParamsPanel({ u, session, snap, locked }) {
         {!validation.ok && <p role="alert" className="text-sm text-red-600">{validation.error}</p>}
         <div className="flex flex-wrap gap-2">
           <button type="button" className="primary-button"
-            disabled={locked || busy || !supportsWrite || !hasChanges || !validation.ok}
-            onClick={() => session.setRadarParams(diff)}>{u.radarSave}</button>
-          <button type="button" className="secondary-button" disabled={locked || busy || !hasChanges}
-            onClick={() => setDraft({
-              ...loaded,
-              move_threshold: [...(loaded.move_threshold || [])],
-              still_threshold: [...(loaded.still_threshold || [])],
-            })}>{u.radarDiscard}</button>
+            disabled={locked || busy || !supportsWrite || !hasChanges || !validation.ok || Boolean(conflict) || writeUnknown}
+            onClick={() => session.setRadarParams(diff, baseState?.values || loaded)}>{u.radarSave}</button>
+          <button type="button" className="secondary-button" disabled={locked || busy || (!hasChanges && !conflict)}
+            onClick={() => {
+              setConflict(null);
+              if (loaded) {
+                setBaseState({ gen: snap.generation, model, values: cloneValues(loaded) });
+                setDraft(cloneValues(loaded));
+              }
+            }}>{u.radarDiscard}</button>
         </div>
       </>}
     </section>}

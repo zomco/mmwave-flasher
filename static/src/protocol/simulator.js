@@ -11,6 +11,7 @@ const PAGE = 2;
 export class SimulatedDevice {
   constructor(options = {}) {
     this.profile = options.profile || 'r60';
+    this.deviceId = options.identity?.device_id || options.deviceId || 'sim-local-device';
     this.clock = options.clock;
     this.radarFirmwareVersion = Object.hasOwn(options, 'radarFirmwareVersion')
       ? options.radarFirmwareVersion
@@ -284,7 +285,7 @@ export class SimulatedDevice {
       session_ttl_ms: 15000,
       limits: { max_payload: 4096, rpc_inflight: 1, max_targets: this.profile === 'multi' ? 3 : 1, event_budget_bps: 8000 },
       identity: {
-        device_id: 'sim-local-device',
+        device_id: this.deviceId,
         configured_model: ['ld2412', 'ld2410b', 'ld2410c', 'ld2420'].includes(this.profile) ? this.profile : ['range1d', 'range-config'].includes(this.profile) ? 'range-sim' : 'r60abd1',
         dimension: ['ld2412', 'ld2410b', 'ld2410c', 'ld2420', 'range1d', 'range-config'].includes(this.profile) ? '1D' : '2D',
         firmware_version: 'simulation',
@@ -307,7 +308,7 @@ export class SimulatedDevice {
       }
       case CODE.DEVICE_INFO: {
         const result = {
-          device_id: 'sim-local-device',
+          device_id: this.deviceId,
           boot_id: this.bootId,
           configured_model: ['ld2412', 'ld2410b', 'ld2410c', 'ld2420'].includes(this.profile) ? this.profile : ['range1d', 'range-config'].includes(this.profile) ? 'range-sim' : 'r60abd1',
           dimension: ['ld2412', 'ld2410b', 'ld2410c', 'ld2420', 'range1d', 'range-config'].includes(this.profile) ? '1D' : '2D',
@@ -558,12 +559,41 @@ export class SimulatedDevice {
       return null;
     }
     if (actionId === 'radar.params_set' && this.radarParams?.values) {
-      const next = { ...this.radarParams.values };
+      const cur = this.radarParams.values;
+      if (params.base && typeof params.base === 'object') {
+        for (const key of ['min_gate', 'max_gate', 'max_moving_gate', 'max_still_gate', 'unmanned_duration_s', 'out_polarity']) {
+          if (params.base[key] != null && cur[key] !== params.base[key]) {
+            return { code: 'REVISION_CONFLICT', message: `External change on ${key}` };
+          }
+        }
+        for (const arrKey of ['move_threshold', 'still_threshold']) {
+          if (!Array.isArray(params.base[arrKey])) continue;
+          for (let i = 0; i < params.base[arrKey].length; i++) {
+            const expectedBase = params.base[arrKey][i];
+            if (expectedBase != null && cur[arrKey]?.[i] !== expectedBase) {
+              return { code: 'REVISION_CONFLICT', message: `External change on ${arrKey}[${i}]` };
+            }
+          }
+        }
+      }
+      const next = {
+        ...cur,
+        move_threshold: Array.isArray(cur.move_threshold) ? [...cur.move_threshold] : undefined,
+        still_threshold: Array.isArray(cur.still_threshold) ? [...cur.still_threshold] : undefined,
+      };
       for (const key of ['min_gate', 'max_gate', 'max_moving_gate', 'max_still_gate', 'unmanned_duration_s', 'out_polarity']) {
         if (params[key] != null) next[key] = params[key];
       }
-      if (Array.isArray(params.move_threshold)) next.move_threshold = [...params.move_threshold];
-      if (Array.isArray(params.still_threshold)) next.still_threshold = [...params.still_threshold];
+      if (Array.isArray(params.move_threshold) && Array.isArray(next.move_threshold)) {
+        for (let i = 0; i < params.move_threshold.length; i++) {
+          if (params.move_threshold[i] != null) next.move_threshold[i] = params.move_threshold[i];
+        }
+      }
+      if (Array.isArray(params.still_threshold) && Array.isArray(next.still_threshold)) {
+        for (let i = 0; i < params.still_threshold.length; i++) {
+          if (params.still_threshold[i] != null) next.still_threshold[i] = params.still_threshold[i];
+        }
+      }
       if (Number.isInteger(params.gate)) {
         if (params.move != null && Array.isArray(next.move_threshold)) next.move_threshold[params.gate] = params.move;
         if (params.still != null && Array.isArray(next.still_threshold)) next.still_threshold[params.gate] = params.still;

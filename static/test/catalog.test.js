@@ -11,6 +11,12 @@ test('the model page states what a 1D radar can and cannot do', () => {
   assert.match(text, /没有二维多边形/);
   assert.match(text, /距离门能量/);
   assert.equal(capabilityLines(ld2410b, 'zh').some((line) => line.includes('真机验收')), true);
+
+  const r60 = radars.find((radar) => radar.id === 'r60abd1');
+  const ld2450 = radars.find((radar) => radar.id === 'ld2450');
+  assert.doesNotMatch(capabilityLines(r60, 'zh').join('\n'), /速度/);
+  assert.doesNotMatch(capabilityLines(r60, 'en').join('\n'), /\bspeed\b/i);
+  assert.match(capabilityLines(ld2450, 'zh').join('\n'), /速度/);
 });
 test('only Completed 1D/2D ESP32-C3 hardware is listed', () => {
   assert.ok(radars.length);

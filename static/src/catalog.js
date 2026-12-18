@@ -13,10 +13,13 @@ const GATE_MODELS = new Set(['ld2410b', 'ld2410c', 'ld2412', 'ld2420']);
 export function capabilityLines(radar, language) {
   const zh = language === 'zh';
   const oneD = radar?.dimension === '1D';
+  const hasSpeed = !oneD && radar?.id !== 'r60abd1';
   const lines = [
     oneD
       ? (zh ? '一维径向距离，页面不画真实平面坐标' : 'Radial distance only; the page does not invent a floor plan')
-      : (zh ? '二维坐标和速度；目标编号不是稳定的人物身份' : 'Plan coordinates and speed; a target slot is not a stable identity'),
+      : hasSpeed
+        ? (zh ? '二维坐标和速度；目标编号不是稳定的人物身份' : 'Plan coordinates and speed; a target slot is not a stable identity')
+        : (zh ? '二维坐标；目标编号不是稳定的人物身份' : 'Plan coordinates; a target slot is not a stable identity'),
   ];
   if (oneD) lines.push(zh ? '固件计算近区域、远区域和距离过滤（分界为 0 时仅启用远区），并与原始存在分开显示' : 'Firmware computes near/far bands and range filtering (split = 0 leaves only Far active) separately from raw presence');
   else if (radar?.id === 'r60abd1') lines.push(zh ? '运动、体动、呼吸、心率和睡眠。睡眠大约每 10 分钟上报，不是医疗测量' : 'Motion, body movement, breathing, heart rate and sleep. Sleep is reported about every 10 minutes and is not medical');

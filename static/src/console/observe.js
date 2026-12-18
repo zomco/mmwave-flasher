@@ -41,8 +41,13 @@ function metricFields(metrics, context, qualityOf, force) {
   });
 }
 
+function hasGateEnergies(gates) {
+  if (!gates || typeof gates !== 'object') return false;
+  return (Array.isArray(gates.move) && gates.move.length > 0) || (Array.isArray(gates.still) && gates.still.length > 0);
+}
+
 /**
- * One freshness judgement for presence, targets and vitals.
+ * One freshness judgement for presence, targets, vitals and gate energies.
  * A live view requires the session to still be online. Stored samples then
  * become history, not a current green check. Coordinate 0 and an empty target
  * list stay distinct from absence.
@@ -50,7 +55,7 @@ function metricFields(metrics, context, qualityOf, force) {
 export function assessObservation(body, context, qualityOf) {
   const live = Boolean(context && context.sessionLive && context.protocol === 'online');
   if (!body) {
-    return { presence: 'unknown', targets: 'unknown', vitals: 'none', vitalFields: [], live, historical: false };
+    return { presence: 'unknown', targets: 'unknown', vitals: 'none', vitalFields: [], gates: 'none', live, historical: false };
   }
   if (!live) {
     return {
@@ -58,6 +63,7 @@ export function assessObservation(body, context, qualityOf) {
       targets: body.targets != null || body.targets_quality ? 'stale' : 'unknown',
       vitals: body.metrics ? 'stale' : 'none',
       vitalFields: metricFields(body.metrics, context, qualityOf, 'stale'),
+      gates: hasGateEnergies(body.gates) || body.gates?.engineering_mode ? 'stale' : 'none',
       live: false,
       historical: true,
     };
@@ -99,7 +105,13 @@ export function assessObservation(body, context, qualityOf) {
     else if (vitalFields.some((item) => item.state === 'valid')) vitals = 'valid';
     else vitals = vitalFields[0].state || 'unknown';
   }
-  return { presence, targets, vitals, vitalFields, live: true, historical: false };
+  let gates = 'none';
+  if (body.gates && typeof body.gates === 'object') {
+    if (!hasGateEnergies(body.gates)) gates = body.gates.engineering_mode === false ? 'disabled' : 'none';
+    else if (body.gates.sample_ms == null || !Number.isFinite(body.gates.sample_ms)) gates = 'unknown';
+    else gates = judge({ quality: 'valid', sample_ms: body.gates.sample_ms, value: body.gates.move || body.gates.still }, context);
+  }
+  return { presence, targets, vitals, vitalFields, gates, live: true, historical: false };
 }
 
 const USABLE_PRESENCE = new Set(['present', 'absent']);

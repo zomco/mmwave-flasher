@@ -250,11 +250,31 @@ test('production app connects, saves, and keeps one port owner', async () => {
       body.targets_ms = now;
       body.sent_ms = now;
       body.targets[0].position_ms = now;
+      body.gates = { engineering_mode: true, move: [40, 12], still: [10, 5], move_threshold: [50, 50], still_threshold: [25, 25], sample_ms: now };
       window.__mwcp.device.emitTelemetry(body);
     })()`);
     await waitConsolePresence(socket, '报告有人', 3000);
     assert.equal(await evaluate(socket, `document.querySelector('#console [role="tab"][aria-selected="true"]')?.textContent?.trim()`), '诊断');
     assert.equal(await evaluate(socket, `Boolean(document.querySelector('#console [data-testid="observation-recording"]'))`), true);
+
+    await clickExact(socket, '实时');
+    await waitForText(socket, { timeoutMs: 3000, commandTimeoutMs: 1000, match: '距离门工程数据' });
+    assert.equal(await evaluate(socket, `document.querySelector('#console [data-testid="gate-energy"]')?.getAttribute('data-energy-state')`), 'live');
+    await evaluate(socket, `(() => {
+      const now = Date.now();
+      const body = window.__mwcp.observation('zero');
+      body.source_seq = 43;
+      body.presence.sample_ms = now;
+      body.targets_ms = now;
+      body.sent_ms = now;
+      body.targets[0].position_ms = now;
+      body.gates = { engineering_mode: true, move: [88, 77], still: [66, 55], move_threshold: [50, 50], still_threshold: [25, 25], sample_ms: now - 10000 };
+      window.__mwcp.device.emitTelemetry(body);
+    })()`);
+    await waitForText(socket, { timeoutMs: 3000, commandTimeoutMs: 1000, match: '能量已过期' });
+    assert.equal(await evaluate(socket, `document.querySelector('#console [data-testid="gate-energy"]')?.getAttribute('data-energy-state')`), 'stale');
+    assert.equal(await evaluate(socket, `document.querySelector('#console [data-testid="gate-energy"]')?.textContent?.includes('88/50')`), false);
+    await clickExact(socket, '诊断');
 
     await clickExact(socket, '配置');
     await setField(socket, 'X 位置 (', '31');

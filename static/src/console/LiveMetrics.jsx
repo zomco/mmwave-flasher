@@ -1,8 +1,8 @@
 import React from 'react';
 import { gateSeriesView, metricPresentation, visibleMetricFields } from './live-metrics.js';
 
-function GateBars({ gates, model, radarLink, live, zh }) {
-  const gateView = gateSeriesView(gates, model, radarLink, live);
+function GateBars({ gates, model, radarLink, reading, zh }) {
+  const gateView = gateSeriesView(gates, model, radarLink, reading);
   if (!gateView) return null;
   const pct = (val) => val == null ? 0 : Math.max(0, Math.min(100, (val / gateView.scale) * 100));
   const numText = (val) => (val == null ? '—' : String(val));
@@ -10,6 +10,7 @@ function GateBars({ gates, model, radarLink, live, zh }) {
     live: zh ? '实时能量' : 'Live energy',
     disabled: zh ? '工程模式未开启 · 无逐门能量' : 'Engineering mode off · no gate energy',
     stale: zh ? '能量已过期' : 'Energy stale',
+    unknown: zh ? '能量状态未知' : 'Energy unknown',
     missing: zh ? '无能量采样' : 'No energy samples',
   }[gateView.energyStatus];
   const thLabel = gateView.thresholdStatus === 'confirmed'
@@ -98,7 +99,7 @@ export default function LiveMetrics({ reading, rows, model, language, t, capabil
     help: zh ? '当前帧目标数量，不是人数统计或持续身份' : 'Targets in this frame, not a person count or persistent identities',
   });
   return <div className="divide-y divide-slate-200 border-t border-slate-200 px-4 text-sm dark:divide-white/10 dark:border-white/10" data-testid="live-metrics">
-    <GateBars gates={gates} model={model} radarLink={radarLink} live={reading.live && !reading.historical} zh={zh} />
+    <GateBars gates={gates} model={model} radarLink={radarLink} reading={reading} zh={zh} />
     {groups.filter(group => group.items.length).map(group => <section key={group.id} className="py-4" data-testid={'metrics-' + group.id}>
       <h4 className="mb-3 text-xs font-semibold text-slate-500 dark:text-slate-400">{group.title}</h4>
       <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">

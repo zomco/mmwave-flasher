@@ -88,7 +88,7 @@ const SINGLE_ENERGY_MODELS = new Set(['LD2420']);
  * model instead of per-frame peaks, and stops showing stale energy bars while
  * preserving confirmed configuration thresholds distinctly.
  */
-export function gateSeriesView(gates, model = '', radarLink = 'healthy', readingLive = true) {
+export function gateSeriesView(gates, model = '', radarLink = 'healthy', readingOrLive = true) {
   if (!gates || typeof gates !== 'object') return null;
   const norm = String(model || '').toUpperCase();
   const singleEnergy = SINGLE_ENERGY_MODELS.has(norm);
@@ -98,12 +98,18 @@ export function gateSeriesView(gates, model = '', radarLink = 'healthy', reading
   const moveThArr = Array.isArray(gates.move_threshold) ? gates.move_threshold : null;
   const stillThArr = Array.isArray(gates.still_threshold) ? gates.still_threshold : null;
   const count = Math.max(moveArr?.length || 0, stillArr?.length || 0, moveThArr?.length || 0, stillThArr?.length || 0);
-  const stale = readingLive !== true || radarLink === 'stale' || radarLink === 'offline';
+  const readingLive = typeof readingOrLive === 'boolean'
+    ? readingOrLive
+    : Boolean(readingOrLive && readingOrLive.live === true && readingOrLive.historical !== true);
+  const readingGateState = typeof readingOrLive === 'object' && readingOrLive ? readingOrLive.gates : null;
   const hasEnergies = Boolean((moveArr && moveArr.length) || (stillArr && stillArr.length));
+  const missingSampleMs = hasEnergies && (gates.sample_ms == null || !Number.isFinite(gates.sample_ms));
+  const stale = readingLive !== true || radarLink === 'stale' || radarLink === 'offline' || readingGateState === 'stale';
   const energyStatus = stale ? (hasEnergies || gates.engineering_mode ? 'stale' : 'missing')
     : gates.engineering_mode === false && !hasEnergies ? 'disabled'
-      : hasEnergies ? 'live'
-        : 'missing';
+      : hasEnergies && (missingSampleMs || readingGateState === 'unknown') ? 'unknown'
+        : hasEnergies ? 'live'
+          : 'missing';
   const thresholdStatus = (moveThArr && moveThArr.length) || (stillThArr && stillThArr.length) ? 'confirmed' : 'missing';
   if (!count && energyStatus === 'missing' && thresholdStatus === 'missing') return null;
   const rows = Array.from({ length: count }, (_, i) => ({

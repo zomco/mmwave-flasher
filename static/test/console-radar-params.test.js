@@ -35,6 +35,7 @@ test('gateSeriesView renders thresholds independently, keeps 0 as 0, fixed scale
   assert.equal(disabled.scale, 100);
 
   const ld2420 = gateSeriesView({
+    sample_ms: 1000,
     move: [0, 1, 255, 256, 1000, 65535],
     still: [999, 999],
     move_threshold: [500, 501, 502, 503, 504, 505],
@@ -109,4 +110,162 @@ test('ConsoleSession handles LD2412 engineering mode and closed-loop params safe
     move_threshold: Array(16).fill(65535), still_threshold: Array(16).fill(100000),
   }).ok, true);
   assert.equal(validateRadarParamDraft('ld2420', { move_threshold: Array(16).fill(-1) }).ok, false);
+});
+
+test('R5-01/R5-04/R5-05 sparse gate diff, conflict detection, pending recovery, Wi-Fi isolation, JOB/STATUS verification and cross-device async safety', async () => {
+  // 1) Vite SSR check of RadarParamsPanel exported diff/base/conflict helpers and unknown-state UI
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { createServer } = await import('vite');
+  const { fileURLToPath } = await import('node:url');
+  const vite = await createServer({
+    root: fileURLToPath(new URL('..', import.meta.url)),
+    server: { middlewareMode: true, ws: false },
+    appType: 'custom',
+    logLevel: 'silent',
+  });
+  try {
+    const mod = await vite.ssrLoadModule('/src/console/RadarParamsPanel.jsx');
+    const RadarParamsPanel = mod.default;
+    const { buildRadarParamsDiff, buildRadarParamsBase, findRadarParamsConflict } = mod;
+    const { presentation } = await import('../src/console/presentation.js');
+
+    const init = {
+      max_moving_gate: 8, max_still_gate: 8, unmanned_duration_s: 5,
+      move_threshold: [50, 50, 50, 42, 50, 50, 50, 50, 50],
+      still_threshold: [25, 25, 25, 25, 25, 25, 25, 25, 25],
+    };
+    const draft = { ...init, move_threshold: [50, 50, 50, 40, 50, 50, 50, 50, 50], still_threshold: [...init.still_threshold] };
+    const diff = buildRadarParamsDiff(init, draft);
+    assert.deepEqual(diff, { move_threshold: [null, null, null, 40, null, null, null, null, null] });
+    assert.deepEqual(buildRadarParamsBase(init, diff), { move_threshold: [null, null, null, 42, null, null, null, null, null] });
+
+    const draftZero = { ...init, move_threshold: [0, 50, 50, 42, 50, 50, 50, 50, 50], still_threshold: [...init.still_threshold] };
+    assert.deepEqual(buildRadarParamsDiff(init, draftZero), { move_threshold: [0, null, null, null, null, null, null, null, null] });
+
+    // External change on gate 5 does NOT conflict with editing gate 3; external change on gate 3 DOES conflict
+    const extOther = { ...init, move_threshold: [50, 50, 50, 42, 50, 88, 50, 50, 50] };
+    assert.deepEqual(findRadarParamsConflict(init, extOther, diff), []);
+    const extSame = { ...init, move_threshold: [50, 50, 50, 45, 50, 50, 50, 50, 50] };
+    assert.deepEqual(findRadarParamsConflict(init, extSame, diff), ['move_threshold[3]']);
+
+    const htmlUnknown = renderToStaticMarkup(React.createElement(RadarParamsPanel, {
+      u: presentation.zh,
+      session: {},
+      locked: false,
+      snap: {
+        generation: 1,
+        identity: { configured_model: 'ld2410b' },
+        actions: [{ action_id: 'radar.params_read' }, { action_id: 'radar.params_set' }],
+        radarParams: { supported: true, model: 'ld2410b', state: 'ready', values: init },
+        radarOp: { actionId: 'radar.params_set', state: 'unknown', reason: 'disconnected_during_write' },
+      },
+    }));
+    assert.match(htmlUnknown, /data-testid="radar-unknown-banner"/);
+    assert.match(htmlUnknown, /核对结果/);
+    assert.match(htmlUnknown, /放弃跟踪/);
+  } finally {
+    await vite.close();
+  }
+
+  // 2) Sparse write & REVISION_CONFLICT on simulator
+  const clock = createClock(3000);
+  const w1 = createWiredSession(clock, 'ld2410b');
+  await w1.session.attach(w1.transport);
+  const baseVals = structuredClone(w1.device.radarParams.values);
+  w1.device.radarParams.values.move_threshold[5] = 88;
+  const okSparse = await w1.session.setRadarParams({ move_threshold: [null, null, null, 40, null, null, null, null, null] }, baseVals);
+  assert.equal(okSparse.ok, true);
+  assert.equal(w1.session.snapshot().radarParams.values.move_threshold[3], 40);
+  assert.equal(w1.session.snapshot().radarParams.values.move_threshold[5], 88);
+
+  const staleConflict = await w1.session.setRadarParams(
+    { move_threshold: [null, null, null, 33, null, null, null, null, null] },
+    { ...baseVals, move_threshold: [50, 50, 50, 42, 50, 50, 50, 50, 50] },
+  );
+  assert.equal(staleConflict.ok, false);
+  assert.equal(staleConflict.reason, 'REVISION_CONFLICT');
+
+  // 3) Wi-Fi scan / follow / query must NOT touch radarOp
+  w1.session.radarOp = { actionId: 'radar.params_set', state: 'failed', reason: 'simulated' };
+  await w1.session.scanWifi();
+  assert.equal(w1.session.snapshot().radarOp.reason, 'simulated');
+  await w1.session.queryWifiTask();
+  assert.equal(w1.session.snapshot().radarOp.reason, 'simulated');
+  await w1.session.stop();
+
+  // 4) Unverified JOB_GET result or STATUS_GET mismatch must NOT claim succeeded
+  const clockU = createClock(4000);
+  const wU = createWiredSession(clockU, 'ld2410b', { autoCompleteRadarOps: false });
+  await wU.session.attach(wU.transport);
+  const pUnv = wU.session.setRadarParams({ max_moving_gate: 7 });
+  for (let i = 0; i < 6 && wU.device.activeJobs.size === 0; i += 1) await Promise.resolve();
+  clockU.advance(10);
+  const jobU = Array.from(wU.device.activeJobs.values())[0];
+  assert.ok(jobU);
+  wU.device.advanceJob(jobU.job_id, 'succeeded', { stage: 'done', result: { verified: false } });
+  clockU.advance(250);
+  const rUnv = await pUnv;
+  assert.equal(rUnv.ok, false);
+  assert.equal(rUnv.reason, 'unverified_result');
+  assert.equal(wU.session.snapshot().radarOp.state, 'failed');
+
+  // STATUS_GET returns old value (5 instead of 6) even if job claims verified -> fails status_readback_mismatch!
+  clockU.advance(1100);
+  const pMis = wU.session.setRadarParams({ max_moving_gate: 6 });
+  for (let i = 0; i < 6 && wU.device.activeJobs.size === 0; i += 1) await Promise.resolve();
+  clockU.advance(10);
+  const jobM = Array.from(wU.device.activeJobs.values())[0];
+  assert.ok(jobM);
+  wU.device.advanceJob(jobM.job_id, 'succeeded', { stage: 'done', result: { verified: true, verification: 'readback' } });
+  clockU.advance(250);
+  const rMis = await pMis;
+  assert.equal(rMis.ok, false);
+  assert.equal(rMis.reason, 'status_readback_mismatch');
+  assert.equal(wU.session.snapshot().radarOp.state, 'failed');
+  await wU.session.stop();
+
+  // 5) Reconnect SAME device preserves unknown & blocks save until recoverRadarOp / abandonRadarOp; switching device isolates async errors
+  const clockR = createClock(5000);
+  const sameId = 'same-ld2410b-id';
+  const wR1 = createWiredSession(clockR, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: sameId } });
+  await wR1.session.attach(wR1.transport);
+  const inflight = wR1.session.setRadarParams({ max_moving_gate: 6 });
+  for (let i = 0; i < 6 && wR1.device.activeJobs.size === 0; i += 1) await Promise.resolve();
+  clockR.advance(20);
+  await wR1.session.stop();
+  const rStop = await inflight;
+  assert.equal(rStop.unknown, true);
+  assert.equal(wR1.session.snapshot().radarOp.state, 'unknown');
+
+  // Reconnect same device & model -> pending unknown is retained and blocks overwrite
+  clockR.advance(1100);
+  const dSame = link(clockR, { profile: 'ld2410b', identity: { device_id: sameId } });
+  dSame.device.radarParams.values.max_moving_gate = 6;
+  const tSame = { write(b) { dSame.device.ingest(b); }, onData(fn) { dSame.device.listeners = [fn]; }, close() { dSame.device.disconnect(); } };
+  await wR1.session.attach(tSame);
+  assert.equal(wR1.session.snapshot().radarOp.state, 'unknown');
+  const blocked = await wR1.session.setRadarParams({ max_moving_gate: 5 });
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.reason, 'pending_radar_write');
+  const rec = await wR1.session.recoverRadarOp();
+  assert.equal(rec.ok, true);
+  assert.equal(wR1.session.snapshot().radarOp.state, 'succeeded');
+  await wR1.session.stop();
+
+  // Disconnect mid-flight then immediately attach DIFFERENT device: stale async resolution never touches new device
+  const dOld = createWiredSession(clockR, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: 'dev-old' } });
+  const dNew = link(clockR, { profile: 'ld2420', identity: { device_id: 'dev-new' } });
+  const tNew = { write(b) { dNew.device.ingest(b); }, onData(fn) { dNew.device.listeners = [fn]; }, close() { dNew.device.disconnect(); } };
+  await dOld.session.attach(dOld.transport);
+  const pLost = dOld.session.setRadarParams({ max_moving_gate: 6 });
+  for (let i = 0; i < 6 && dOld.device.activeJobs.size === 0; i += 1) await Promise.resolve();
+  clockR.advance(20);
+  const pNewAttach = dOld.session.attach(tNew);
+  clockR.advance(10);
+  const [resLost, resNew] = await Promise.all([pLost, pNewAttach]);
+  assert.equal(resLost.unknown, true);
+  assert.equal(resNew.ok, true);
+  assert.equal(dOld.session.snapshot().radarOp, null);
+  await dOld.session.stop();
 });
