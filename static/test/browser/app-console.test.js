@@ -884,6 +884,51 @@ test('mounted RadarParamsPanel solves R6-01 consecutive saves, async edit preser
     await waitCond(`Boolean(document.querySelector('[data-testid="radar-abandoned-banner"]')) && document.querySelector('[data-testid="radar-abandoned-banner"]')?.textContent?.includes('不代表该写入未在设备上生效')`, 2000, 'abandon warning shown');
     await clickBtn('读取当前参数');
     await waitCond(`!document.querySelector('[data-testid="radar-abandoned-banner"]')`, 4000, 're-read clears abandon warning');
+
+    // R7-02 real Chrome DOM check: indeterminate readback (read_ms: null) keeps unknown banner & blocks save until valid readback arrives
+    await setNumInput('input[data-radar-field="max_moving_gate"]', 5);
+    await evaluate(socket, `(() => {
+      const dev = window.__mwcp.device;
+      const origDispatch = dev.dispatch.bind(dev);
+      window.__mwcp.actionStartSeen3 = false;
+      dev.dispatch = (frame, now) => {
+        if (frame.code === 0x0041) { window.__mwcp.actionStartSeen3 = true; return null; }
+        return origDispatch(frame, now);
+      };
+      return true;
+    })()`);
+    await clickBtn('写入并验证参数');
+    await waitCond(`window.__mwcp.actionStartSeen3 === true`, 3000, 'r702 interrupted write sent');
+    await clickBtn('断开');
+    await waitCond(`Boolean([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '连接设备' && !b.disabled))`, 4000, 'disconnected before indeterminate readback check');
+
+    await evaluate(socket, `(() => {
+      window.__mwcp.swapDevice({ profile: 'ld2410b', deviceId: 'chrome-ld2410b-a' });
+      const dev = window.__mwcp.device;
+      dev.radarParams.values.max_moving_gate = 5;
+      window.__mwcp.allowValidReadMs = false;
+      const origApply = dev.applyRadarAction.bind(dev);
+      dev.applyRadarAction = (id, prm, now) => {
+        const res = origApply(id, prm, now);
+        if (id === 'radar.params_read') {
+          dev.radarParams.read_ms = window.__mwcp.allowValidReadMs ? (dev.uptime + now + 500) : null;
+        }
+        return res;
+      };
+      return true;
+    })()`);
+    await clickBtn('连接设备', 6000);
+    await waitConsoleLiveReady(socket, 8000);
+    await clickBtn('配置');
+    await clickBtn('雷达参数');
+    await waitCond(`Boolean(document.querySelector('[data-testid="radar-unknown-banner"]'))`, 3000, 'unknown banner before check');
+    await clickBtn('核对结果');
+    await waitCond(`document.querySelector('[data-testid="radar-unknown-banner"]')?.getAttribute('data-radar-unknown-reason') === 'missing_readback_time'`, 4000, 'indeterminate reason shown in DOM');
+    assert.equal(await evaluate(socket, `Boolean([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '写入并验证参数')?.disabled)`), true);
+
+    await evaluate(socket, `window.__mwcp.allowValidReadMs = true`);
+    await clickBtn('核对结果');
+    await waitCond(`!document.querySelector('[data-testid="radar-unknown-banner"]') && document.querySelector('[data-radar-params-state]')?.textContent?.includes('当前设备参数与期望一致')`, 4000, 'valid follow-up readback recovers cleanly in DOM');
   } finally {
     socket?.close();
     if (browser) await browser.close();

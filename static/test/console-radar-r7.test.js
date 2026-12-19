@@ -1,0 +1,603 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createClock } from '../src/protocol/clock.js';
+import { link } from '../src/protocol/simulator.js';
+import { ProtocolClient } from '../src/protocol/client.js';
+import { CODE, ERROR } from '../src/protocol/limits.js';
+import { ConsoleSession } from '../src/console/session.js';
+import { validateRadarReadback } from '../src/console/radar-readback.js';
+
+function wiredDevice(clock, profile = 'ld2410b', opts = {}) {
+  const { device } = link(clock, { profile, ...opts });
+  const transport = {
+    write(b) { device.ingest(b); },
+    onData(fn) { device.listeners = [fn]; },
+    close() { device.disconnect(); },
+  };
+  return { device, transport };
+}
+
+function createSession(clock) {
+  return new ConsoleSession({
+    clock,
+    clientFactory: (transport, clientOpts) => new ProtocolClient(transport, { ...clientOpts, clock }),
+  });
+}
+
+function pauseWait(session) {
+  let resume;
+  let reached;
+  const ready = new Promise((resolve) => { reached = resolve; });
+  const original = session.wait.bind(session);
+  session.wait = (ms) => {
+    if (ms !== 200) return original(ms);
+    session.wait = original;
+    reached();
+    return new Promise((resolve) => { resume = resolve; });
+  };
+  return { ready, resume: () => resume() };
+}
+
+async function waitForActionStart(device, expectedCount = 1) {
+  const countStarts = () => device.activeJobs.size + device.completedJobs.length;
+  for (let i = 0; i < 20 && countStarts() < expectedCount; i += 1) {
+    await Promise.resolve();
+  }
+  assert.ok(countStarts() >= expectedCount, `expected at least ${expectedCount} started jobs`);
+}
+
+test('R7-01 Scenarios A-G: late async write never resurrects cleared ops or overwrites newer writes', async (t) => {
+  const devId = 'r701-ld2410b';
+
+  // Scenario A: recoverRadarOp MATCH completes -> late W1 resumes -> pendingRadarWrite stays null -> W2 succeeds
+  await t.test('Scenario A: recover MATCH then late W1', async () => {
+    const clock = createClock(1000);
+    const session = createSession(clock);
+    const d1 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: devId } });
+    await session.attach(d1.transport);
+    const pWait1 = pauseWait(session);
+    const w1 = session.setRadarParams({ max_moving_gate: 6 }, structuredClone(d1.device.radarParams.values));
+    await pWait1.ready;
+    await session.stop();
+
+    clock.advance(1100);
+    const d2 = wiredDevice(clock, 'ld2410b', { identity: { device_id: devId } });
+    d2.device.radarParams.values.max_moving_gate = 6;
+    await session.attach(d2.transport);
+    const rec = await session.recoverRadarOp();
+    assert.equal(rec.ok, true);
+    assert.equal(rec.matched, true);
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+
+    pWait1.resume();
+    const w1Res = await w1;
+    assert.equal(w1Res.ok, false);
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+    assert.equal(session.snapshot().radarOp.state, 'succeeded');
+
+    clock.advance(1100);
+    const wNext = await session.setRadarParams({ max_moving_gate: 5 }, structuredClone(d2.device.radarParams.values));
+    assert.equal(wNext.ok, true);
+    assert.equal(d2.device.radarParams.values.max_moving_gate, 5);
+    await session.stop();
+  });
+
+  // Scenario B: abandonRadarOp completes -> late W1 resumes -> pendingRadarWrite stays null, abandoned flag stays true -> re-read & next save succeed
+  await t.test('Scenario B: abandon then late W1', async () => {
+    const clock = createClock(10000);
+    const session = createSession(clock);
+    const d1 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: `${devId}-b` } });
+    await session.attach(d1.transport);
+    const pWait1 = pauseWait(session);
+    const w1 = session.setRadarParams({ max_moving_gate: 6 }, structuredClone(d1.device.radarParams.values));
+    await pWait1.ready;
+    await session.stop();
+
+    clock.advance(1100);
+    const d2 = wiredDevice(clock, 'ld2410b', { identity: { device_id: `${devId}-b` } });
+    await session.attach(d2.transport);
+    assert.equal(session.abandonRadarOp().ok, true);
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+    assert.equal(session.snapshot().radarAbandoned, true);
+
+    pWait1.resume();
+    await w1;
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+    assert.equal(session.snapshot().radarAbandoned, true);
+    assert.equal((await session.readRadarParams()).ok, true);
+    assert.equal(session.snapshot().radarAbandoned, false);
+    clock.advance(1100);
+    assert.equal((await session.setRadarParams({ max_moving_gate: 5 }, structuredClone(d2.device.radarParams.values))).ok, true);
+    await session.stop();
+  });
+
+  // Scenario C: recoverRadarOp READBACK_MISMATCH (expected 6, actual 8) -> late W1 cannot resurrect
+  await t.test('Scenario C: recover mismatch then late W1', async () => {
+    const clock = createClock(20000);
+    const session = createSession(clock);
+    const d1 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: `${devId}-c` } });
+    await session.attach(d1.transport);
+    const pWait1 = pauseWait(session);
+    const w1 = session.setRadarParams({ max_moving_gate: 6 }, structuredClone(d1.device.radarParams.values));
+    await pWait1.ready;
+    await session.stop();
+
+    clock.advance(1100);
+    const d2 = wiredDevice(clock, 'ld2410b', { identity: { device_id: `${devId}-c` } });
+    assert.equal(d2.device.radarParams.values.max_moving_gate, 8);
+    await session.attach(d2.transport);
+    const rec = await session.recoverRadarOp();
+    assert.equal(rec.ok, false);
+    assert.equal(rec.matched, false);
+    assert.equal(rec.reason, 'READBACK_MISMATCH');
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+
+    pWait1.resume();
+    await w1;
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+    assert.equal(session.snapshot().radarOp.state, 'failed');
+    await session.stop();
+  });
+
+  // Scenario D (highest priority): W1 recovered -> W2 running (expected=5) paused -> late W1 resumes -> W2 MUST remain owner (expected=5), reconnect checks 5 against actual 6 -> READBACK_MISMATCH!
+  await t.test('Scenario D: W1 recovered, W2 running, late W1 cannot overwrite W2', async () => {
+    const clock = createClock(30000);
+    const session = createSession(clock);
+    const d1 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: `${devId}-d` } });
+    await session.attach(d1.transport);
+    const pWait1 = pauseWait(session);
+    const w1 = session.setRadarParams({ max_moving_gate: 6 }, structuredClone(d1.device.radarParams.values));
+    await pWait1.ready;
+    await session.stop();
+
+    clock.advance(1100);
+    const d2 = wiredDevice(clock, 'ld2410b', { identity: { device_id: `${devId}-d` } });
+    d2.device.radarParams.values.max_moving_gate = 6;
+    await session.attach(d2.transport);
+    const rec1 = await session.recoverRadarOp();
+    assert.equal(rec1.ok, true);
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+
+    d2.device.autoCompleteRadarOps = false;
+    clock.advance(1100);
+    const pWait2 = pauseWait(session);
+    const w2 = session.setRadarParams({ max_moving_gate: 5 }, structuredClone(d2.device.radarParams.values));
+    await pWait2.ready;
+    const w2Snapshot = structuredClone(session.snapshot().pendingRadarWrite);
+    assert.equal(w2Snapshot.expectedParams.max_moving_gate, 5);
+    assert.equal(w2Snapshot.state, 'running');
+    assert.ok(w2Snapshot.opId);
+    assert.ok(w2Snapshot.jobId);
+
+    // Late W1 resumes while W2 is actively running
+    pWait1.resume();
+    await w1;
+    const afterLateW1 = session.snapshot().pendingRadarWrite;
+    assert.equal(afterLateW1?.opId, w2Snapshot.opId);
+    assert.equal(afterLateW1?.txSeq, w2Snapshot.txSeq);
+    assert.equal(afterLateW1?.jobId, w2Snapshot.jobId);
+    assert.equal(afterLateW1?.expectedParams?.max_moving_gate, 5);
+    assert.equal(afterLateW1?.state, 'running');
+
+    await session.stop();
+    pWait2.resume();
+    await w2;
+
+    clock.advance(1100);
+    const d3 = wiredDevice(clock, 'ld2410b', { identity: { device_id: `${devId}-d` } });
+    d3.device.radarParams.values.max_moving_gate = 6;
+    await session.attach(d3.transport);
+    const pendingBeforeRec2 = session.snapshot().pendingRadarWrite;
+    assert.equal(pendingBeforeRec2?.opId, w2Snapshot.opId);
+    assert.equal(pendingBeforeRec2?.expectedParams?.max_moving_gate, 5);
+    const rec2 = await session.recoverRadarOp();
+    assert.equal(rec2.ok, false);
+    assert.equal(rec2.matched, false);
+    assert.equal(rec2.reason, 'READBACK_MISMATCH');
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+    await session.stop();
+  });
+
+  // Scenario E: W1 abandoned -> W2 running (expected=5) paused -> late W1 cannot overwrite W2
+  await t.test('Scenario E: W1 abandoned, W2 running, late W1 cannot overwrite W2', async () => {
+    const clock = createClock(45000);
+    const session = createSession(clock);
+    const d1 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: `${devId}-e` } });
+    await session.attach(d1.transport);
+    const pWait1 = pauseWait(session);
+    const w1 = session.setRadarParams({ max_moving_gate: 6 }, structuredClone(d1.device.radarParams.values));
+    await pWait1.ready;
+    await session.stop();
+
+    clock.advance(1100);
+    const d2 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: `${devId}-e` } });
+    await session.attach(d2.transport);
+    assert.equal(session.abandonRadarOp().ok, true);
+    const pWait2 = pauseWait(session);
+    const w2 = session.setRadarParams({ max_moving_gate: 5 }, structuredClone(d2.device.radarParams.values));
+    await pWait2.ready;
+    const w2OpId = session.snapshot().pendingRadarWrite.opId;
+
+    pWait1.resume();
+    await w1;
+    assert.equal(session.snapshot().pendingRadarWrite?.opId, w2OpId);
+    assert.equal(session.snapshot().pendingRadarWrite?.expectedParams?.max_moving_gate, 5);
+    await session.stop();
+    pWait2.resume();
+    await w2;
+  });
+
+  // Scenario F: W2 unknown, W2 succeeded, and W2 failed states are all immune to late W1
+  await t.test('Scenario F: W2 unknown/succeeded/failed immune to late W1', async () => {
+    const clock = createClock(60000);
+    const session = createSession(clock);
+    const d1 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: `${devId}-f` } });
+    await session.attach(d1.transport);
+    const pWait1a = pauseWait(session);
+    const w1a = session.setRadarParams({ max_moving_gate: 6 }, structuredClone(d1.device.radarParams.values));
+    await pWait1a.ready;
+    await session.stop();
+
+    // Subcase F1: W2 unknown -> late W1a cannot overwrite W2
+    clock.advance(1100);
+    const d2 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: `${devId}-f` } });
+    await session.attach(d2.transport);
+    session.abandonRadarOp();
+    const pWait2 = pauseWait(session);
+    const w2 = session.setRadarParams({ max_moving_gate: 5 }, structuredClone(d2.device.radarParams.values));
+    await pWait2.ready;
+    const w2OpId = session.snapshot().pendingRadarWrite.opId;
+    await session.stop(); // marks W2 unknown
+    pWait2.resume();
+    await w2;
+    assert.equal(session.snapshot().pendingRadarWrite?.opId, w2OpId);
+    assert.equal(session.snapshot().pendingRadarWrite?.state, 'unknown');
+    pWait1a.resume();
+    await w1a;
+    assert.equal(session.snapshot().pendingRadarWrite?.opId, w2OpId);
+    assert.equal(session.snapshot().pendingRadarWrite?.expectedParams?.max_moving_gate, 5);
+
+    // Subcase F2: W2 succeeded cleanly -> late W1b cannot resurrect or clear lastCommittedRadarWrite
+    clock.advance(1100);
+    const d3 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: `${devId}-f` } });
+    await session.attach(d3.transport);
+    session.abandonRadarOp();
+    const pWait1b = pauseWait(session);
+    const w1b = session.setRadarParams({ max_moving_gate: 6 }, structuredClone(d3.device.radarParams.values));
+    await pWait1b.ready;
+    await session.stop();
+
+    clock.advance(1100);
+    const d4 = wiredDevice(clock, 'ld2410b', { identity: { device_id: `${devId}-f` } });
+    await session.attach(d4.transport);
+    session.abandonRadarOp();
+    const w2ok = await session.setRadarParams({ max_moving_gate: 4 }, structuredClone(d4.device.radarParams.values));
+    assert.equal(w2ok.ok, true);
+    const commitBefore = session.snapshot().lastCommittedRadarWrite;
+    pWait1b.resume();
+    await w1b;
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+    assert.equal(session.snapshot().lastCommittedRadarWrite?.opId, commitBefore.opId);
+    assert.equal(session.snapshot().radarOp?.state, 'succeeded');
+
+    // Subcase F3: W2 explicitly failed -> late W1c cannot resurrect
+    clock.advance(1100);
+    const d5 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: `${devId}-f` } });
+    await session.attach(d5.transport);
+    const pWait1c = pauseWait(session);
+    const w1c = session.setRadarParams({ max_moving_gate: 6 }, structuredClone(d5.device.radarParams.values));
+    await pWait1c.ready;
+    await session.stop();
+
+    clock.advance(1100);
+    const d6 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: `${devId}-f` } });
+    await session.attach(d6.transport);
+    session.abandonRadarOp();
+    const pWaitFail = pauseWait(session);
+    const w2Fail = session.setRadarParams({ max_moving_gate: 4 }, structuredClone(d6.device.radarParams.values));
+    await pWaitFail.ready;
+    const jobFail = Array.from(d6.device.activeJobs.values())[0];
+    d6.device.advanceJob(jobFail.job_id, 'failed', { stage: 'failed', error: { code: ERROR.VERIFY_FAILED, message: 'Rejected' } });
+    pWaitFail.resume();
+    const resFail = await w2Fail;
+    assert.equal(resFail.ok, false);
+    assert.equal(session.snapshot().radarOp?.state, 'failed');
+    pWait1c.resume();
+    await w1c;
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+    assert.equal(session.snapshot().radarOp?.state, 'failed');
+    await session.stop();
+  });
+
+  // Scenario G: ACTION_START reaches device, job_id reply delayed past stop+reconnect+recover/W2 -> late ACTION_START resolution cannot resurrect W1 or overwrite W2
+  await t.test('Scenario G: delayed ACTION_START reply past stop+reconnect+W2', async () => {
+    const clock = createClock(80000);
+    let resolveDelayedActionStart;
+    const heldReplyPromise = new Promise((resolve) => { resolveDelayedActionStart = resolve; });
+    const d1 = wiredDevice(clock, 'ld2410b', { identity: { device_id: `${devId}-g` } });
+    let delayedFirstWrite = true;
+    const baseClientFactory = (transport, opts) => {
+      const client = new ProtocolClient(transport, { ...opts, clock });
+      const origReq = client.request.bind(client);
+      client.request = (code, body, reqOpts) => {
+        if (delayedFirstWrite && code === CODE.ACTION_START && body?.action_id === 'radar.params_set') {
+          delayedFirstWrite = false;
+          // Deliver ACTION_START bytes synchronously to device, then hold reply until explicitly resolved later
+          origReq(code, body, reqOpts).catch(() => {});
+          return heldReplyPromise;
+        }
+        return origReq(code, body, reqOpts);
+      };
+      return client;
+    };
+    const session = new ConsoleSession({ clock, clientFactory: baseClientFactory });
+    await session.attach(d1.transport);
+    const w1 = session.setRadarParams({ max_moving_gate: 6 }, structuredClone(d1.device.radarParams.values));
+    await waitForActionStart(d1.device, 1);
+    assert.equal(session.snapshot().pendingRadarWrite?.jobId, null);
+    assert.equal(session.snapshot().pendingRadarWrite?.expectedParams?.max_moving_gate, 6);
+    await session.stop();
+
+    clock.advance(1100);
+    const d2 = wiredDevice(clock, 'ld2410b', { identity: { device_id: `${devId}-g` } });
+    d2.device.radarParams.values.max_moving_gate = 6;
+    await session.attach(d2.transport);
+    assert.equal((await session.recoverRadarOp()).ok, true);
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+
+    d2.device.autoCompleteRadarOps = false;
+    clock.advance(1100);
+    const pWait2 = pauseWait(session);
+    const w2 = session.setRadarParams({ max_moving_gate: 5 }, structuredClone(d2.device.radarParams.values));
+    await pWait2.ready;
+    const w2OpId = session.snapshot().pendingRadarWrite.opId;
+
+    // Now late ACTION_START response finally resolves for dead W1!
+    resolveDelayedActionStart({ json: { ok: true, result: { job_id: 'job-stale-g' } } });
+    const w1Res = await w1;
+    assert.equal(w1Res.ok, false);
+    assert.equal(session.snapshot().pendingRadarWrite?.opId, w2OpId);
+    assert.equal(session.snapshot().pendingRadarWrite?.expectedParams?.max_moving_gate, 5);
+    await session.stop();
+    pWait2.resume();
+    await w2;
+  });
+
+  // Unsent write waiting on pace / rpc_inflight cleared before bytes leave never generates phantom unknown
+  await t.test('Unsent write blocked by rpc_inflight never creates phantom unknown', async () => {
+    const clock = createClock(95000);
+    const session = createSession(clock);
+    const d1 = wiredDevice(clock, 'ld2410b', { identity: { device_id: `${devId}-unsent` } });
+    await session.attach(d1.transport);
+    // Hold RPC slot with an unanswered ping so ACTION_START waits before sending bytes
+    d1.device.faults.dropResponses = 1;
+    const pingP = session.client.ping().catch(() => {});
+    const unsentWrite = session.setRadarParams({ max_moving_gate: 6 }, structuredClone(d1.device.radarParams.values));
+    await Promise.resolve();
+    await session.stop();
+    await pingP;
+    const rUnsent = await unsentWrite;
+    assert.equal(rUnsent.ok, false);
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+  });
+});
+
+test('R7-02 Scenarios 1-14: readback freshness, uint32 wrap, reboot reset, field completeness, UI semantics & no auto-replay', async () => {
+  async function setupPendingOnDevice(clockBase, devId, targetPatch, preBootId = null) {
+    const clock = createClock(clockBase);
+    const session = createSession(clock);
+    const d1 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: devId } });
+    if (preBootId) d1.device.bootId = preBootId;
+    d1.device.radarParams.read_ms = 300;
+    await session.attach(d1.transport);
+    const w = session.setRadarParams(targetPatch, structuredClone(d1.device.radarParams.values));
+    await waitForActionStart(d1.device, 1);
+    clock.advance(20);
+    await session.stop();
+    await w;
+    clock.advance(1100);
+    return { clock, session, d1 };
+  }
+
+  function attachMockedReadDevice(clock, devId, bootId, initialReadMs, readPatchFn) {
+    const w = wiredDevice(clock, 'ld2410b', { identity: { device_id: devId } });
+    w.device.bootId = bootId;
+    w.device.radarParams.read_ms = initialReadMs;
+    const baseValidSnapshot = structuredClone(w.device.radarParams);
+    const origApply = w.device.applyRadarAction.bind(w.device);
+    let actionStartsSeen = 0;
+    const origDispatch = w.device.dispatch.bind(w.device);
+    w.device.dispatch = (frame, now) => {
+      if (frame.code === CODE.ACTION_START && frame.json?.action_id === 'radar.params_set') actionStartsSeen += 1;
+      return origDispatch(frame, now);
+    };
+    w.device.applyRadarAction = (id, prm, now) => {
+      if (id === 'radar.params_read') {
+        w.device.radarParams = readPatchFn(structuredClone(baseValidSnapshot), now);
+        return null;
+      }
+      return origApply(id, prm, now);
+    };
+    return {
+      ...w,
+      getSetActionCount: () => actionStartsSeen,
+    };
+  }
+
+  const targetGate6 = { max_moving_gate: 6 };
+  const targetTh3 = { move_threshold: [null, null, null, 37, null, null, null, null, null] };
+
+  // Scenarios 1-7: INDETERMINATE cases keep pendingRadarWrite intact, preserve protection, and never replay ACTION_START
+  const indeterminateCases = [
+    ['1_backward_read_ms_300_to_100', targetGate6, (rp) => ({ ...rp, state: 'ready', read_ms: 100, values: { ...rp.values, max_moving_gate: 6 } }), 'stale_readback_time'],
+    ['2_null_read_ms', targetGate6, (rp) => ({ ...rp, state: 'ready', read_ms: null, values: { ...rp.values, max_moving_gate: 6 } }), 'missing_readback_time'],
+    ['3_missing_read_ms', targetGate6, (rp) => { const c = { ...rp, state: 'ready', values: { ...rp.values, max_moving_gate: 6 } }; delete c.read_ms; return c; }, 'missing_readback_time'],
+    ['4_missing_required_basic_field', targetGate6, (rp) => { const v = { ...rp.values }; delete v.max_moving_gate; return { ...rp, state: 'ready', read_ms: 400, values: v }; }, 'incomplete_readback_values'],
+    ['5a_null_required_field', targetGate6, (rp) => ({ ...rp, state: 'ready', read_ms: 400, values: { ...rp.values, max_moving_gate: null } }), 'incomplete_readback_values'],
+    ['5b_string_required_field', targetGate6, (rp) => ({ ...rp, state: 'ready', read_ms: 400, values: { ...rp.values, max_moving_gate: '6' } }), 'incomplete_readback_values'],
+    ['5c_out_of_range_field', targetGate6, (rp) => ({ ...rp, state: 'ready', read_ms: 400, values: { ...rp.values, max_moving_gate: 9 } }), 'incomplete_readback_values'],
+    ['6a_empty_threshold_array', targetTh3, (rp) => ({ ...rp, state: 'ready', read_ms: 400, values: { ...rp.values, move_threshold: [] } }), 'incomplete_readback_values'],
+    ['6b_short_threshold_array', targetTh3, (rp) => ({ ...rp, state: 'ready', read_ms: 400, values: { ...rp.values, move_threshold: [50, 50, 50] } }), 'incomplete_readback_values'],
+    ['7a_missing_target_gate_element', targetTh3, (rp) => { const m = [...rp.values.move_threshold]; m[3] = null; return { ...rp, state: 'ready', read_ms: 400, values: { ...rp.values, move_threshold: m } }; }, 'invalid_readback_values'],
+    ['7b_invalid_target_gate_type', targetTh3, (rp) => { const m = [...rp.values.move_threshold]; m[3] = '37'; return { ...rp, state: 'ready', read_ms: 400, values: { ...rp.values, move_threshold: m } }; }, 'invalid_readback_values'],
+  ];
+
+  const BOOT_SAME = '11111111111111111111111111111111';
+  const BOOT_ZERO = '22222222222222222222222222222222';
+  const BOOT_DIFF = '33333333333333333333333333333333';
+  const BOOT_ONE = '44444444444444444444444444444444';
+  const BOOT_TWO = '55555555555555555555555555555555';
+  const BOOT_WRAP = '66666666666666666666666666666666';
+
+  for (const [name, patch, patchFn, expectedReason] of indeterminateCases) {
+    const { clock, session } = await setupPendingOnDevice(120000, `r702-${name}`, patch, BOOT_SAME);
+    let nextReadValid = false;
+    const mock = attachMockedReadDevice(clock, `r702-${name}`, BOOT_SAME, 300, (rp) => {
+      if (nextReadValid) {
+        const vals = { ...rp.values, ...(patch.max_moving_gate != null ? { max_moving_gate: 6 } : {}) };
+        if (patch.move_threshold) { vals.move_threshold = [...vals.move_threshold]; vals.move_threshold[3] = 37; }
+        return { ...rp, state: 'ready', read_ms: 500, values: vals };
+      }
+      return patchFn(rp);
+    });
+    await session.attach(mock.transport);
+    const snapBefore = session.snapshot().pendingRadarWrite;
+    const recIndet = await session.recoverRadarOp();
+    assert.equal(recIndet.ok, false, `${name} must not succeed`);
+    assert.equal(recIndet.unknown, true, `${name} must stay unknown`);
+    assert.equal(recIndet.indeterminate, true, `${name} must be indeterminate`);
+    assert.equal(recIndet.reason, expectedReason, `${name} expected reason`);
+    assert.equal(session.snapshot().pendingRadarWrite?.opId, snapBefore.opId, `${name} pendingRadarWrite retained`);
+    assert.equal(session.snapshot().pendingRadarWrite?.state, 'unknown', `${name} pending stays unknown`);
+    assert.equal(session.snapshot().radarOp?.state, 'unknown', `${name} UI radarOp stays unknown`);
+    assert.equal((await session.setRadarParams({ max_moving_gate: 4 })).reason, 'pending_radar_write');
+    assert.equal(mock.getSetActionCount(), 0, `${name} must not auto-replay ACTION_START`);
+
+    // Scenario 13: After indeterminate readback, a subsequent valid readback clears protection cleanly!
+    nextReadValid = true;
+    clock.advance(1100);
+    const recClear = await session.recoverRadarOp();
+    assert.equal(recClear.ok, true, `${name} valid follow-up readback recovers`);
+    assert.equal(recClear.matched, true);
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+    assert.equal(session.snapshot().radarOp?.state, 'succeeded');
+    assert.equal(session.snapshot().radarOp?.reconciled, true);
+    await session.stop();
+  }
+
+  // Scenario 8: Valid fresh params with legitimate 0 value (e.g. move_threshold[3] = 0)
+  {
+    const { clock, session } = await setupPendingOnDevice(150000, 'r702-zero', { move_threshold: [null, null, null, 0, null, null, null, null, null] }, BOOT_ZERO);
+    const mock = attachMockedReadDevice(clock, 'r702-zero', BOOT_ZERO, 300, (rp) => {
+      const m = [...rp.values.move_threshold];
+      m[3] = 0;
+      return { ...rp, state: 'ready', read_ms: 450, values: { ...rp.values, move_threshold: m } };
+    });
+    await session.attach(mock.transport);
+    const rec = await session.recoverRadarOp();
+    assert.equal(rec.ok, true);
+    assert.equal(rec.matched, true);
+    assert.equal(rec.values.move_threshold[3], 0);
+    await session.stop();
+  }
+
+  // Scenario 9: Fresh complete readback with DIFFERENT value -> MISMATCH clears protection & marks failed
+  {
+    const { clock, session } = await setupPendingOnDevice(160000, 'r702-diff', targetGate6, BOOT_DIFF);
+    const mock = attachMockedReadDevice(clock, 'r702-diff', BOOT_DIFF, 300, (rp) => ({
+      ...rp, state: 'ready', read_ms: 450, values: { ...rp.values, max_moving_gate: 8 },
+    }));
+    await session.attach(mock.transport);
+    const rec = await session.recoverRadarOp();
+    assert.equal(rec.ok, false);
+    assert.equal(rec.matched, false);
+    assert.equal(rec.reason, 'READBACK_MISMATCH');
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+    assert.equal(session.snapshot().radarOp?.state, 'failed');
+    await session.stop();
+  }
+
+  // Scenario 10 & 11: Device REBOOT resets boot_id and read_ms starts low (50000 -> 120) -> valid MATCH!
+  {
+    const clock = createClock(170000);
+    const session = createSession(clock);
+    const d1 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: 'r702-reboot' } });
+    d1.device.bootId = BOOT_ONE;
+    d1.device.radarParams.read_ms = 50000;
+    await session.attach(d1.transport);
+    const w = session.setRadarParams({ max_moving_gate: 6 }, structuredClone(d1.device.radarParams.values));
+    await waitForActionStart(d1.device, 1);
+    clock.advance(20);
+    await session.stop();
+    await w;
+
+    clock.advance(1100);
+    const mockReboot = attachMockedReadDevice(clock, 'r702-reboot', BOOT_TWO, 90, (rp) => ({
+      ...rp, state: 'ready', read_ms: 120, values: { ...rp.values, max_moving_gate: 6 },
+    }));
+    await session.attach(mockReboot.transport);
+    const rec = await session.recoverRadarOp();
+    assert.equal(rec.ok, true);
+    assert.equal(rec.matched, true);
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+    await session.stop();
+  }
+
+  // Scenario 12: uint32 wraparound on same boot_id (0xFFFFFFF0 -> 100) -> valid MATCH!
+  {
+    const clock = createClock(180000);
+    const session = createSession(clock);
+    const d1 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: 'r702-wrap' } });
+    d1.device.bootId = BOOT_WRAP;
+    d1.device.radarParams.read_ms = 0xfffffff0;
+    await session.attach(d1.transport);
+    const w = session.setRadarParams({ max_moving_gate: 6 }, structuredClone(d1.device.radarParams.values));
+    await waitForActionStart(d1.device, 1);
+    clock.advance(20);
+    await session.stop();
+    await w;
+
+    clock.advance(1100);
+    const mockWrap = attachMockedReadDevice(clock, 'r702-wrap', BOOT_WRAP, 0xfffffff0, (rp) => ({
+      ...rp, state: 'ready', read_ms: 100, values: { ...rp.values, max_moving_gate: 6 },
+    }));
+    await session.attach(mockWrap.transport);
+    const rec = await session.recoverRadarOp();
+    assert.equal(rec.ok, true);
+    assert.equal(rec.matched, true);
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+    await session.stop();
+  }
+
+  // Direct validateRadarReadback parity + equal read_ms on valid synchronous read + live setRadarParams INDETERMINATE guard
+  {
+    const clock = createClock(190000);
+    const session = createSession(clock);
+    const d1 = wiredDevice(clock, 'ld2410b', { identity: { device_id: 'r702-live' } });
+    await session.attach(d1.transport);
+    // Force STATUS_GET after live set to report null read_ms -> setRadarParams MUST enter INDETERMINATE unknown instead of succeeding!
+    const origApply = d1.device.applyRadarAction.bind(d1.device);
+    d1.device.applyRadarAction = (id, prm, now) => {
+      const r = origApply(id, prm, now);
+      if (id === 'radar.params_set') d1.device.radarParams.read_ms = null;
+      return r;
+    };
+    const r = await session.setRadarParams({ max_moving_gate: 6 }, structuredClone(d1.device.radarParams.values));
+    assert.equal(r.ok, false);
+    assert.equal(r.unknown, true);
+    assert.equal(r.indeterminate, true);
+    assert.equal(r.reason, 'missing_readback_time');
+    assert.equal(session.snapshot().pendingRadarWrite?.state, 'unknown');
+    await session.stop();
+
+    // Direct equal read_ms check on valid readJob passes; backward fails
+    const baseVals = { max_moving_gate: 6, max_still_gate: 8, unmanned_duration_s: 5, move_threshold: Array(9).fill(50), still_threshold: Array(9).fill(25) };
+    assert.equal(validateRadarReadback({
+      status: { radar_params: { model: 'ld2410b', state: 'ready', read_ms: 300, values: baseVals } },
+      expected: { max_moving_gate: 6 },
+      configuredModel: 'ld2410b',
+      baseline: { beforeReadMs: 300, prevReadMs: 300, prevBootId: 'b1', currentBootId: 'b1' },
+      validReadJob: true,
+    }).verdict, 'MATCH');
+  }
+});

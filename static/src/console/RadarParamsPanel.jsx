@@ -169,6 +169,9 @@ export default function RadarParamsPanel({ u, session, snap, locked }) {
       : op?.state === 'failed' ? `${u.radarParamStates.failed}${op.reason ? ` (${op.reason})` : ''}`
         : u.radarParamStates[rp?.state] || rp?.state || u.radarParamStates.unloaded;
 
+  const unknownReasonText = writeUnknown && pendingWrite?.reason
+    ? (u.radarUnknownReasons?.[pendingWrite.reason] || null)
+    : null;
   const parseIntOrNull = (raw) => (raw === '' ? null : Number(raw));
   const setBasic = (key, raw) => setDraft(prev => prev ? { ...prev, [key]: parseIntOrNull(raw) } : prev);
   const setGate = (arrKey, idx, raw) => setDraft(prev => {
@@ -222,7 +225,7 @@ export default function RadarParamsPanel({ u, session, snap, locked }) {
             onClick={() => { setAbandonWarn(true); session.abandonRadarOp(); }}>{u.radarAbandon}</button>
         </>}
       </div>
-      {writeUnknown && <p role="alert" data-testid="radar-unknown-banner" className="text-sm text-amber-700 dark:text-amber-300">{u.radarUnknownBanner}</p>}
+      {writeUnknown && <p role="alert" data-testid="radar-unknown-banner" data-radar-unknown-reason={pendingWrite?.reason || ''} className="text-sm text-amber-700 dark:text-amber-300">{u.radarUnknownBanner}{unknownReasonText ? `（${unknownReasonText}）` : ''}</p>}
       {writeAbandoned && <p role="status" data-testid="radar-abandoned-banner" className="text-sm text-amber-700 dark:text-amber-300">{u.radarAbandoned}</p>}
       {conflict && conflict.length > 0 && <p role="alert" data-testid="radar-conflict-banner" className="text-sm text-red-600">{u.radarConflict} ({conflict.join(', ')})</p>}
       {draft && <>

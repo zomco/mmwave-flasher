@@ -4,6 +4,13 @@ import { CODE } from '../protocol/limits.js';
 import { validateConfigChanges, wifiPasswordIssue } from '../protocol/contract.js';
 import { assessObservation, summarizeLayers } from './observe.js';
 import {
+  RADAR_SCALAR_KEYS,
+  hasExpectedRadarParams,
+  isValidUint32Ms,
+  radarValuesMatch,
+  validateRadarReadback,
+} from './radar-readback.js';
+import {
   SAVE, abandonTracking, applyCommitResult, applyStatusResult, armCommit,
   beginEdit, createSaveState, deviceKey, markUnknown, newOpId, pendingSummary, rememberDevice, redact, saveFlowLocked,
 } from './pending-save.js';
@@ -22,8 +29,6 @@ function normalizeRadarFirmware(value) {
   const cleaned = value.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
   return cleaned || null;
 }
-
-const RADAR_SCALAR_KEYS = ['min_gate', 'max_gate', 'max_moving_gate', 'max_still_gate', 'unmanned_duration_s', 'out_polarity'];
 
 function buildRadarParamsBasePayload(initial, params) {
   if (!initial || !params || typeof params !== 'object') return null;
@@ -54,35 +59,10 @@ function buildRadarParamsBasePayload(initial, params) {
   return Object.keys(base).length ? base : null;
 }
 
-function hasExpectedRadarParams(expected) {
-  if (!expected || typeof expected !== 'object') return false;
-  for (const key of RADAR_SCALAR_KEYS) {
-    if (expected[key] != null) return true;
-  }
-  for (const arrKey of ['move_threshold', 'still_threshold']) {
-    if (Array.isArray(expected[arrKey]) && expected[arrKey].some((v) => v != null)) return true;
-  }
-  if (Number.isInteger(expected.gate) && (expected.move != null || expected.still != null)) return true;
-  return false;
-}
-
-function radarValuesMatch(expected, actual) {
-  if (!hasExpectedRadarParams(expected) || !actual) return false;
-  for (const key of RADAR_SCALAR_KEYS) {
-    if (expected[key] != null && actual[key] !== expected[key]) return false;
-  }
-  for (const arrKey of ['move_threshold', 'still_threshold']) {
-    if (!Array.isArray(expected[arrKey])) continue;
-    if (!Array.isArray(actual[arrKey])) return false;
-    for (let i = 0; i < expected[arrKey].length; i += 1) {
-      if (expected[arrKey][i] != null && actual[arrKey][i] !== expected[arrKey][i]) return false;
-    }
-  }
-  if (Number.isInteger(expected.gate)) {
-    if (expected.move != null && actual.move_threshold?.[expected.gate] !== expected.move) return false;
-    if (expected.still != null && actual.still_threshold?.[expected.gate] !== expected.still) return false;
-  }
-  return true;
+function sameTxRecord(cur, expectedOpId, expectedTxSeq = null) {
+  if (!cur || !expectedOpId || cur.opId !== expectedOpId) return false;
+  if (expectedTxSeq == null) return cur.txSeq == null;
+  return cur.txSeq === expectedTxSeq;
 }
 
 function normalizedRadarModel(identity) {
@@ -163,6 +143,7 @@ export class ConsoleSession {
     this.pendingRadarOps = new Map();
     this.lastCommittedRadarWrite = null;
     this.radarWriteCommitSeq = 0;
+    this.radarTxSeq = 0;
     this.radarRecoverySeq = 0;
     this.radarAbandoned = false;
     this.lastError = null;
@@ -484,14 +465,16 @@ export class ConsoleSession {
     const devKey = radarOpKey(this.identity);
     const pending = this.getPendingRadarWrite(devKey);
     if (pending && pending.state === 'running') {
-      const nextPending = this.updatePendingRadarWrite(devKey, pending.opId, { state: 'unknown', reason: 'session_expired' });
+      const nextPending = this.transitionPendingRadarWrite(
+        devKey,
+        pending.opId,
+        pending.txSeq ?? null,
+        'unknown',
+        { reason: 'session_expired' },
+      );
       if (nextPending && (!this.radarOp || this.radarOp.opId === pending.opId)) {
         this.radarOp = clone(nextPending);
       }
-    } else if (this.radarOp && this.radarOp.state === 'running' && this.radarOp.actionId === 'radar.params_set') {
-      const nextOp = { ...this.radarOp, state: 'unknown', reason: 'session_expired', deviceKey: this.radarOp.deviceKey || devKey };
-      this.radarOp = nextOp;
-      if (devKey && hasExpectedRadarParams(nextOp.expectedParams)) this.armPendingRadarWrite(nextOp);
     }
     const attempt = this.currentAttempt();
     if (!attempt || attempt.outcome !== 'online') return;
@@ -1599,43 +1582,59 @@ export class ConsoleSession {
     return cur || null;
   }
 
-  armPendingRadarWrite(record) {
-    if (!record || !record.deviceKey || !record.opId || record.actionId !== 'radar.params_set') return;
-    if (!hasExpectedRadarParams(record.expectedParams)) return;
-    const existing = this.pendingRadarOps.get(record.deviceKey);
-    if (existing && existing.opId !== record.opId && existing.state === 'unknown') return;
-    this.pendingRadarOps.set(record.deviceKey, clone(record));
+  createPendingRadarWrite(owner, record) {
+    if (!owner || !record || record.actionId !== 'radar.params_set') return false;
+    if (!record.deviceKey || !record.opId || !Number.isInteger(record.txSeq)) return false;
+    if (!hasExpectedRadarParams(record.expectedParams)) return false;
+    if (!this.ownsSend(owner)) return false;
+    if (radarOpKey(this.identity) !== owner.deviceKey || normalizedRadarModel(this.identity) !== owner.configuredModel) {
+      return false;
+    }
+    if (this.pendingRadarOps.has(owner.deviceKey)) return false;
+    this.pendingRadarOps.set(owner.deviceKey, clone(record));
+    return true;
   }
 
-  updatePendingRadarWrite(devKey, expectedOpId, patch) {
+  transitionPendingRadarWrite(devKey, expectedOpId, expectedTxSeq, nextState, patch = {}) {
     if (!devKey || !expectedOpId) return null;
+    if (nextState !== 'running' && nextState !== 'unknown') return null;
     const cur = this.pendingRadarOps.get(devKey);
-    if (!cur || cur.opId !== expectedOpId) return null;
-    const next = Object.assign({}, cur, clone(patch));
+    if (!sameTxRecord(cur, expectedOpId, expectedTxSeq)) return null;
+    if (nextState === 'running' && cur.state !== 'running') return cur;
+    const next = Object.assign({}, cur, clone(patch), {
+      actionId: cur.actionId,
+      opId: cur.opId,
+      txSeq: cur.txSeq,
+      deviceKey: cur.deviceKey,
+      configuredModel: cur.configuredModel,
+      expectedParams: clone(cur.expectedParams),
+      baseValues: clone(cur.baseValues),
+      prevReadMs: cur.prevReadMs ?? null,
+      prevBootId: cur.prevBootId ?? null,
+      state: nextState,
+    });
+    if (patch.jobId == null && cur.jobId != null) next.jobId = cur.jobId;
     this.pendingRadarOps.set(devKey, next);
     return next;
   }
 
-  clearPendingRadarWrite(devKey, expectedOpId) {
+  clearPendingRadarWrite(devKey, expectedOpId, expectedTxSeq = null) {
     if (!devKey || !expectedOpId) return false;
     const cur = this.pendingRadarOps.get(devKey);
-    if (!cur || cur.opId !== expectedOpId) return false;
+    if (!sameTxRecord(cur, expectedOpId, expectedTxSeq)) return false;
     this.pendingRadarOps.delete(devKey);
     return true;
   }
 
-  savePendingRadarOp(op, devKey, expectedOpId = op?.opId) {
+  savePendingRadarOp(op, devKey, expectedOpId = op?.opId, expectedTxSeq = op?.txSeq ?? null) {
     if (!devKey) return;
     if (op && op.actionId === 'radar.params_set' && (op.state === 'unknown' || op.state === 'running')) {
-      const record = Object.assign({}, op, { deviceKey: devKey });
-      if (hasExpectedRadarParams(record.expectedParams)) {
-        const cur = this.pendingRadarOps.get(devKey);
-        if (!cur || cur.opId === record.opId) {
-          this.pendingRadarOps.set(devKey, clone(record));
-        }
-      }
+      this.transitionPendingRadarWrite(devKey, expectedOpId, expectedTxSeq, op.state, {
+        ...(op.jobId !== undefined ? { jobId: op.jobId } : {}),
+        ...(op.reason !== undefined ? { reason: op.reason } : {}),
+      });
     } else if (expectedOpId) {
-      this.clearPendingRadarWrite(devKey, expectedOpId);
+      this.clearPendingRadarWrite(devKey, expectedOpId, expectedTxSeq);
     }
   }
 
@@ -1654,9 +1653,9 @@ export class ConsoleSession {
     const devKey = radarOpKey(this.identity);
     const pending = this.getPendingRadarWrite(devKey);
     if (pending) {
-      this.clearPendingRadarWrite(pending.deviceKey, pending.opId);
+      this.clearPendingRadarWrite(pending.deviceKey, pending.opId, pending.txSeq ?? null);
     } else if (devKey && this.radarOp?.actionId === 'radar.params_set' && this.radarOp?.state === 'unknown' && this.radarOp.opId) {
-      this.clearPendingRadarWrite(devKey, this.radarOp.opId);
+      this.clearPendingRadarWrite(devKey, this.radarOp.opId, this.radarOp.txSeq ?? null);
     }
     this.radarOp = null;
     this.radarAbandoned = Boolean(devKey);
@@ -1678,13 +1677,21 @@ export class ConsoleSession {
     if (!this.client || !this.client.sessionLive || this.layers.protocol !== 'online') {
       return { ok: false, reason: 'offline' };
     }
+    const pendingTxSeq = pending.txSeq ?? null;
     if (!hasExpectedRadarParams(pending.expectedParams)) {
-      const nextOp = this.updatePendingRadarWrite(devKey, pending.opId, { state: 'unknown', reason: 'missing_expected_params' }) || pending;
+      const nextOp = this.transitionPendingRadarWrite(
+        devKey,
+        pending.opId,
+        pendingTxSeq,
+        'unknown',
+        { reason: 'missing_expected_params' },
+      ) || pending;
       this.radarOp = clone(nextOp);
       this.emit();
-      return { ok: false, unknown: true, reason: 'missing_expected_params' };
+      return { ok: false, unknown: true, indeterminate: true, reason: 'missing_expected_params' };
     }
     const recoveryId = ++this.radarRecoverySeq;
+    const beforeReadMs = isValidUint32Ms(this.status?.radar_params?.read_ms) ? this.status.radar_params.read_ms : null;
     const owner = {
       recoveryId,
       client: this.client,
@@ -1694,19 +1701,27 @@ export class ConsoleSession {
       deviceKey: devKey,
       configuredModel,
       pendingOpId: pending.opId,
+      pendingTxSeq,
+      beforeReadMs,
+      prevReadMs: pending.prevReadMs ?? null,
+      prevBootId: pending.prevBootId ?? null,
     };
-    const ownsRecovery = () => Boolean(
-      this.client === owner.client
-      && this.generation === owner.generation
-      && this.client?.sessionLive
-      && this.client?.sessionId === owner.sessionId
-      && this.client?.bootId === owner.bootId
-      && this.layers.protocol === 'online'
-      && radarOpKey(this.identity) === owner.deviceKey
-      && normalizedRadarModel(this.identity) === owner.configuredModel
-      && this.pendingRadarOps.get(owner.deviceKey)?.opId === owner.pendingOpId
-      && this.pendingRadarOps.get(owner.deviceKey)?.state === 'unknown'
-    );
+    const ownsRecovery = () => {
+      const cur = this.pendingRadarOps.get(owner.deviceKey);
+      return Boolean(
+        this.radarRecoverySeq === owner.recoveryId
+        && this.client === owner.client
+        && this.generation === owner.generation
+        && this.client?.sessionLive
+        && this.client?.sessionId === owner.sessionId
+        && this.client?.bootId === owner.bootId
+        && this.layers.protocol === 'online'
+        && radarOpKey(this.identity) === owner.deviceKey
+        && normalizedRadarModel(this.identity) === owner.configuredModel
+        && sameTxRecord(cur, owner.pendingOpId, owner.pendingTxSeq)
+        && cur.state === 'unknown'
+      );
+    };
     const read = await this.runRadarOp('radar.params_read', {}, { recovery: true });
     if (!ownsRecovery()) {
       return { ok: false, unknown: true, reason: 'session_changed' };
@@ -1720,56 +1735,71 @@ export class ConsoleSession {
       && typeof readJob.op_id === 'string' && readJob.op_id === read.opId
       && readJob.action_id === 'radar.params_read'
     );
-    if (!validReadJob) {
-      const reason = read?.reason || 'verify_readback_failed';
-      const nextOp = this.updatePendingRadarWrite(owner.deviceKey, owner.pendingOpId, { state: 'unknown', reason }) || pending;
-      this.radarOp = clone(nextOp);
-      this.emit();
-      return { ok: false, unknown: true, reason };
+    const verdict = validateRadarReadback({
+      status: read?.status ?? null,
+      expected: pending.expectedParams,
+      configuredModel: owner.configuredModel,
+      baseline: {
+        beforeReadMs: owner.beforeReadMs,
+        prevReadMs: owner.prevReadMs,
+        prevBootId: owner.prevBootId,
+        currentBootId: owner.bootId,
+      },
+      validReadJob,
+    });
+    if (verdict.verdict === 'INDETERMINATE') {
+      const reason = read?.ok ? verdict.reason : (read?.reason || verdict.reason);
+      const nextOp = this.transitionPendingRadarWrite(
+        owner.deviceKey,
+        owner.pendingOpId,
+        owner.pendingTxSeq,
+        'unknown',
+        { reason },
+      );
+      if (nextOp) {
+        this.radarOp = clone(nextOp);
+        this.emit();
+      }
+      return { ok: false, unknown: true, indeterminate: true, reason };
     }
-    const rp = this.status?.radar_params;
-    const modelOk = !rp?.model || !owner.configuredModel || String(rp.model).trim().toLowerCase() === owner.configuredModel;
-    const values = rp?.values && typeof rp.values === 'object' ? rp.values : null;
-    if (!rp || rp.state !== 'ready' || !modelOk || !values) {
-      const nextOp = this.updatePendingRadarWrite(owner.deviceKey, owner.pendingOpId, { state: 'unknown', reason: 'invalid_readback_status' }) || pending;
-      this.radarOp = clone(nextOp);
-      this.emit();
-      return { ok: false, unknown: true, reason: 'invalid_readback_status' };
+    const cleared = this.clearPendingRadarWrite(owner.deviceKey, owner.pendingOpId, owner.pendingTxSeq);
+    if (!cleared) {
+      return { ok: false, unknown: true, reason: 'session_changed' };
     }
-    const expected = pending.expectedParams;
-    if (!radarValuesMatch(expected, values)) {
-      this.clearPendingRadarWrite(owner.deviceKey, owner.pendingOpId);
+    if (verdict.verdict === 'MISMATCH') {
       const nextOp = {
         actionId: pending.actionId,
         opId: pending.opId,
+        txSeq: owner.pendingTxSeq,
         jobId: pending.jobId || null,
         deviceKey: owner.deviceKey,
         configuredModel: owner.configuredModel,
         state: 'failed',
         reason: 'READBACK_MISMATCH',
         reconciled: false,
-        actualValues: clone(values),
+        actualValues: clone(verdict.values),
       };
       this.radarOp = nextOp;
       this.emit();
-      return { ok: false, matched: false, reason: 'READBACK_MISMATCH', values: clone(values) };
+      return { ok: false, matched: false, reason: 'READBACK_MISMATCH', values: clone(verdict.values) };
     }
-    this.clearPendingRadarWrite(owner.deviceKey, owner.pendingOpId);
     this.radarAbandoned = false;
     this.lastCommittedRadarWrite = {
       seq: ++this.radarWriteCommitSeq,
       opId: pending.opId,
+      txSeq: owner.pendingTxSeq,
       jobId: pending.jobId || null,
       deviceKey: owner.deviceKey,
       model: owner.configuredModel,
-      expectedParams: clone(expected),
-      values: clone(values),
-      readMs: rp.read_ms ?? null,
+      expectedParams: clone(pending.expectedParams),
+      values: clone(verdict.values),
+      readMs: verdict.readMs,
       reconciled: true,
     };
     const nextOp = {
       actionId: pending.actionId,
       opId: pending.opId,
+      txSeq: owner.pendingTxSeq,
       jobId: pending.jobId || null,
       deviceKey: owner.deviceKey,
       configuredModel: owner.configuredModel,
@@ -1780,7 +1810,7 @@ export class ConsoleSession {
     };
     this.radarOp = nextOp;
     this.emit();
-    return { ok: true, matched: true, reconciled: true, values: clone(values) };
+    return { ok: true, matched: true, reconciled: true, values: clone(verdict.values) };
   }
 
   async runRadarOp(actionId, params = {}, options = {}) {
@@ -1789,7 +1819,8 @@ export class ConsoleSession {
     }
     const devKey = radarOpKey(this.identity);
     const configuredModel = normalizedRadarModel(this.identity);
-    if (actionId === 'radar.params_set' && !options.recovery) {
+    const isWrite = actionId === 'radar.params_set';
+    if (isWrite && !options.recovery) {
       if (!devKey) return { ok: false, reason: 'missing_device_identity' };
       const pending = this.getPendingRadarWrite(devKey);
       if ((pending && (pending.state === 'unknown' || pending.state === 'running'))
@@ -1805,20 +1836,23 @@ export class ConsoleSession {
     const flowId = flow.id;
     const owner = Object.assign(this.captureSend(flowId), { deviceKey: devKey, configuredModel });
     const opId = newOpId();
-    const isWrite = actionId === 'radar.params_set';
+    const txSeq = isWrite ? ++this.radarTxSeq : null;
     const expectedParams = isWrite ? clone(params) : null;
     const baseValues = isWrite && options.baseValues ? clone(options.baseValues) : null;
-    const prevReadMs = this.status?.radar_params?.read_ms ?? null;
+    const prevReadMs = isValidUint32Ms(this.status?.radar_params?.read_ms) ? this.status.radar_params.read_ms : null;
+    const prevBootId = owner.bootId ?? null;
     const startedAtMs = this.now();
     const makePending = (state, reason, jobId = null, sent = false) => ({
       actionId,
       opId,
+      txSeq,
       jobId,
       deviceKey: owner.deviceKey,
       configuredModel: owner.configuredModel,
       expectedParams: clone(expectedParams),
       baseValues: clone(baseValues),
       prevReadMs,
+      prevBootId,
       state,
       reason,
       sent,
@@ -1826,9 +1860,14 @@ export class ConsoleSession {
     });
     const sameSession = () => this.generation === owner.generation && this.client === owner.client;
     const recordUnknown = (jobId, reason, sent = true) => {
-      const nextOp = makePending('unknown', reason, jobId, sent);
-      if (isWrite) this.armPendingRadarWrite(nextOp);
-      if (sameSession() && (!options.recovery || actionId !== 'radar.params_read')) {
+      const nextOp = isWrite
+        ? this.transitionPendingRadarWrite(owner.deviceKey, opId, txSeq, 'unknown', {
+            ...(jobId != null ? { jobId } : {}),
+            reason,
+            sent,
+          })
+        : makePending('unknown', reason, jobId, sent);
+      if (sameSession() && (!options.recovery || actionId !== 'radar.params_read') && (!isWrite || nextOp)) {
         this.radarOp = nextOp;
         this.emit();
       }
@@ -1836,12 +1875,13 @@ export class ConsoleSession {
     };
     const recordFailed = (jobId, reason) => {
       if (isWrite) {
-        this.clearPendingRadarWrite(owner.deviceKey, opId);
+        this.clearPendingRadarWrite(owner.deviceKey, opId, txSeq);
         if (sameSession() && this.lastCommittedRadarWrite?.opId === opId) this.lastCommittedRadarWrite = null;
       }
       const nextOp = {
         actionId,
         opId,
+        txSeq,
         jobId,
         state: 'failed',
         reason,
@@ -1860,8 +1900,11 @@ export class ConsoleSession {
         : { actionId, opId, jobId: null, state: 'running', reason: null, deviceKey: owner.deviceKey };
       this.emit();
     }
+    const now = this.now();
+    this.rpcAt = (this.rpcAt || []).filter((at) => now - at < 1000);
+    if (this.rpcAt.length >= 8) await this.pace();
+    else this.rpcAt.push(now);
     try {
-      await this.pace();
       if (!this.ownsSend(owner)) {
         if (sameSession()) recordFailed(null, 'session_changed');
         return { ok: false, reason: 'session_changed' };
@@ -1869,7 +1912,9 @@ export class ConsoleSession {
       let frame;
       try {
         frame = await this.sendWhenIdle(owner, async (client) => {
-          if (isWrite) this.armPendingRadarWrite(makePending('running', 'write_in_flight', null, true));
+          if (isWrite && !this.createPendingRadarWrite(owner, makePending('running', 'write_in_flight', null, true))) {
+            throw unsent('pending_radar_write');
+          }
           try {
             return await client.request(CODE.ACTION_START, {
               action_id: actionId,
@@ -1879,7 +1924,7 @@ export class ConsoleSession {
             });
           } catch (err) {
             if (isWrite && err && err.sent === false) {
-              this.clearPendingRadarWrite(owner.deviceKey, opId);
+              this.clearPendingRadarWrite(owner.deviceKey, opId, txSeq);
             }
             throw err;
           }
@@ -1914,8 +1959,11 @@ export class ConsoleSession {
       }
       const jobId = body.result.job_id;
       if (isWrite) {
-        const updated = this.updatePendingRadarWrite(owner.deviceKey, opId, { jobId, sent: true });
-        this.radarOp = updated ? clone(updated) : makePending('running', null, jobId, true);
+        const updated = this.transitionPendingRadarWrite(owner.deviceKey, opId, txSeq, 'running', { jobId, sent: true });
+        if (!updated) {
+          return { ok: false, unknown: true, reason: 'session_changed' };
+        }
+        this.radarOp = clone(updated);
       } else if (!options.recovery || actionId !== 'radar.params_read') {
         this.radarOp = { actionId, opId, jobId, state: 'running', reason: null, deviceKey: owner.deviceKey };
       }
@@ -1990,22 +2038,40 @@ export class ConsoleSession {
               return { ok: false, reason: 'session_changed' };
             }
             if (isWrite) {
-              const rp = syncedStatus?.radar_params;
-              const modelOk = !rp?.model || !owner.configuredModel || String(rp.model).trim().toLowerCase() === owner.configuredModel;
-              if (!rp || rp.state !== 'ready' || !modelOk || !radarValuesMatch(params, rp.values)) {
+              const verdict = validateRadarReadback({
+                status: syncedStatus,
+                expected: expectedParams,
+                configuredModel: owner.configuredModel,
+                baseline: {
+                  beforeReadMs: prevReadMs,
+                  prevReadMs,
+                  prevBootId,
+                  currentBootId: owner.bootId,
+                },
+                validReadJob: true,
+              });
+              if (verdict.verdict === 'INDETERMINATE') {
+                recordUnknown(jobId, verdict.reason, true);
+                return { ok: false, unknown: true, indeterminate: true, reason: verdict.reason, job };
+              }
+              if (verdict.verdict === 'MISMATCH') {
                 recordFailed(jobId, 'status_readback_mismatch');
                 return { ok: false, reason: 'status_readback_mismatch', job };
               }
-              this.clearPendingRadarWrite(owner.deviceKey, opId);
+              const cleared = this.clearPendingRadarWrite(owner.deviceKey, opId, txSeq);
+              if (!cleared) {
+                return { ok: false, unknown: true, reason: 'session_changed' };
+              }
               this.lastCommittedRadarWrite = {
                 seq: ++this.radarWriteCommitSeq,
                 opId,
+                txSeq,
                 jobId,
                 deviceKey: owner.deviceKey,
                 model: owner.configuredModel,
                 expectedParams: clone(expectedParams),
-                values: clone(rp.values),
-                readMs: rp.read_ms ?? null,
+                values: clone(verdict.values),
+                readMs: verdict.readMs,
                 reconciled: false,
               };
             }
@@ -2013,6 +2079,7 @@ export class ConsoleSession {
               this.radarOp = {
                 actionId,
                 opId,
+                ...(isWrite ? { txSeq } : {}),
                 jobId,
                 state: 'succeeded',
                 reason: null,
@@ -2181,14 +2248,20 @@ export class ConsoleSession {
     const activeKey = radarOpKey(this.identity);
     const activePending = this.getPendingRadarWrite(activeKey);
     if (activePending && activePending.state === 'running') {
-      const nextPending = this.updatePendingRadarWrite(activeKey, activePending.opId, { state: 'unknown', reason: 'disconnected_during_write' });
+      const nextPending = this.transitionPendingRadarWrite(
+        activeKey,
+        activePending.opId,
+        activePending.txSeq ?? null,
+        'unknown',
+        { reason: 'disconnected_during_write' },
+      );
       if (nextPending && (!this.radarOp || this.radarOp.opId === activePending.opId)) {
         this.radarOp = clone(nextPending);
       }
-    } else if (this.radarOp && this.radarOp.state === 'running' && this.radarOp.actionId === 'radar.params_set') {
-      const nextOp = { ...this.radarOp, state: 'unknown', reason: 'disconnected_during_write', deviceKey: this.radarOp.deviceKey || activeKey };
-      this.radarOp = nextOp;
-      if (activeKey && hasExpectedRadarParams(nextOp.expectedParams)) this.armPendingRadarWrite(nextOp);
+    } else if (activePending && activePending.state === 'unknown' && this.radarOp?.opId === activePending.opId && this.radarOp?.state === 'running') {
+      this.radarOp = clone(activePending);
+    } else if (this.radarOp && this.radarOp.state === 'running' && this.radarOp.actionId !== 'radar.params_set') {
+      this.radarOp = { ...this.radarOp, state: 'failed', reason: 'disconnected' };
     }
     this.lastCommittedRadarWrite = null;
     this.clearWifiTimer();
