@@ -530,7 +530,10 @@ export class SimulatedDevice {
       if (err) {
         this.advanceJob(jobId, 'failed', { stage: 'failed', error: { code: err.code, message: err.message } });
       } else {
-        this.advanceJob(jobId, 'succeeded', { stage: 'done', result: { verified: true, verification: 'readback' } });
+        const result = action.action_id === 'radar.params_read'
+          ? { verified: false, verification: 'none' }
+          : { verified: true, verification: 'readback' };
+        this.advanceJob(jobId, 'succeeded', { stage: 'done', result });
       }
     }
     return created;
@@ -787,7 +790,7 @@ export class SimulatedDevice {
     if (found) return this.publicJob(found);
     return {
       job_id: body.job_id || 'missing',
-      op_id: body.op_id || null,
+      op_id: null,
       action_id: 'unknown',
       state: 'unknown',
       stage: null,

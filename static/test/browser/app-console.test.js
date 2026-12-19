@@ -663,3 +663,230 @@ async function waitPage(port, timeoutMs) {
   }
   throw new Error(`browser debug timeout ${last}`);
 }
+
+test('mounted RadarParamsPanel solves R6-01 consecutive saves, async edit preservation, conflict detection, and R6-02/R6-03 recovery in real DOM', async () => {
+  const executable = findBrowser();
+  assert.ok(executable, 'set MWCP_CHROME or install Chrome/Chromium');
+  const outDir = mkdtempSync(join(tmpdir(), 'mwcp-radar-app-'));
+  await runBounded(process.execPath, [fileURLToPath(new URL('../../node_modules/vite/bin/vite.js', import.meta.url)), 'build', '--config', 'vite.app.config.js'], {
+    cwd: root,
+    env: { ...process.env, MWCP_APP_OUT: outDir },
+    timeoutMs: 40000,
+  });
+  await cp(join(root, 'device-artwork'), join(outDir, 'device-artwork'), { recursive: true });
+  const server = await serve(outDir);
+  const debugPort = await freePort();
+  const profile = mkdtempSync(join(tmpdir(), 'mwcp-radar-chrome-'));
+  let browser = null;
+  let socket = null;
+  const waitCond = async (expr, timeoutMs, label) => {
+    const end = Date.now() + timeoutMs;
+    while (Date.now() < end) {
+      const val = await evaluate(socket, expr);
+      if (val) return val;
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    const diag = await evaluate(socket, `(() => ({
+      tab: document.querySelector('#console [role="tab"][aria-selected="true"]')?.textContent?.trim(),
+      status: document.querySelector('[data-radar-params-state]')?.textContent,
+      conflict: document.querySelector('[data-testid="radar-conflict-banner"]')?.textContent || null,
+      unknown: document.querySelector('[data-testid="radar-unknown-banner"]')?.textContent || null,
+      saveDisabled: [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '写入并验证参数')?.disabled ?? null,
+      gate3: document.querySelector('input[data-radar-gate="move.3"]')?.value ?? null,
+    }))()`);
+    throw new Error(`timeout waiting for ${label}; state=${JSON.stringify(diag)}`);
+  };
+  const clickBtn = async (label, timeoutMs = 4000) => {
+    await waitCond(
+      `Boolean([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(label)} && !b.disabled))`,
+      timeoutMs,
+      `button "${label}" enabled`,
+    );
+    const ok = await evaluate(socket, `(() => {
+      const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(label)} && !b.disabled);
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`);
+    assert.equal(ok, true, `enabled button "${label}" should exist`);
+  };
+  const setNumInput = async (selector, value) => {
+    const ok = await evaluate(socket, `(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el || el.disabled) return false;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(el, ${JSON.stringify(String(value))});
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`);
+    assert.equal(ok, true, `input ${selector} should be editable`);
+  };
+  try {
+    browser = await launchBrowser({
+      executable,
+      timeoutMs: 5000,
+      args: [
+        '--headless=new',
+        '--disable-gpu',
+        '--no-first-run',
+        '--disable-extensions',
+        `--user-data-dir=${profile}`,
+        `--remote-debugging-port=${debugPort}`,
+        '--remote-allow-origins=*',
+        `http://127.0.0.1:${server.port}/app-browser.html?profile=ld2410b&device_id=chrome-ld2410b-a`,
+      ],
+    });
+    const page = await waitPage(debugPort, 5000);
+    socket = connectCdp(page.webSocketDebuggerUrl, { openTimeoutMs: 3000, commandTimeoutMs: 1000 });
+    await socket.send('Runtime.enable');
+    await waitForText(socket, { timeoutMs: 8000, commandTimeoutMs: 1000, match: '模拟页面。不是系统串口授权框' });
+    await waitForText(socket, { timeoutMs: 8000, commandTimeoutMs: 1000, match: '选择雷达' });
+
+    await clickBtn('连接设备', 6000);
+    await waitConsoleLiveReady(socket, 8000);
+    await clickBtn('配置');
+    await clickBtn('雷达参数');
+    await waitCond(`Boolean(document.querySelector('[data-testid="radar-params-panel"]'))`, 3000, 'radar params panel');
+
+    await clickBtn('读取当前参数');
+    await waitCond(`document.querySelector('input[data-radar-gate="move.3"]')?.value === '50'`, 4000, 'initial read gate 3 = 50');
+
+    // R6-01: consecutive saves 50 -> 37 -> 38 -> 0 without false conflict banner or manual re-read
+    for (const nextVal of [37, 38, 0]) {
+      await setNumInput('input[data-radar-gate="move.3"]', nextVal);
+      await waitCond(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '写入并验证参数')?.disabled === false`, 2000, `save enabled for ${nextVal}`);
+      await clickBtn('写入并验证参数');
+      await waitCond(`document.querySelector('[data-radar-params-state]')?.textContent?.includes('已写入并回读一致') && window.__mwcp.device.radarParams.values.move_threshold[3] === ${nextVal}`, 4000, `saved ${nextVal}`);
+      assert.equal(await evaluate(socket, `Boolean(document.querySelector('[data-testid="radar-conflict-banner"]'))`), false);
+      assert.equal(await evaluate(socket, `document.querySelector('input[data-radar-gate="move.3"]')?.value`), String(nextVal));
+    }
+
+    // Re-enable test after 0 -> edit another value & handle non-conflicting external update
+    await setNumInput('input[data-radar-gate="move.3"]', 22);
+    await waitCond(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '写入并验证参数')?.disabled === false`, 2000, 'save enabled after 0');
+    await evaluate(socket, `(() => {
+      const dev = window.__mwcp.device;
+      for (let i = 0; i < 10; i += 1) dev.poll();
+      dev.radarParams.values.move_threshold[5] = 88;
+      dev.offerEvent(0x8002, dev.status(dev.now()));
+      return true;
+    })()`);
+    await waitCond(`document.querySelector('input[data-radar-gate="move.5"]')?.value === '88'`, 3000, 'non-conflicting external gate 5 = 88 absorbed');
+    assert.equal(await evaluate(socket, `document.querySelector('input[data-radar-gate="move.3"]')?.value`), '22');
+    assert.equal(await evaluate(socket, `Boolean(document.querySelector('[data-testid="radar-conflict-banner"]'))`), false);
+
+    // Same-field external conflict blocks save until re-read
+    await evaluate(socket, `(() => {
+      const dev = window.__mwcp.device;
+      for (let i = 0; i < 10; i += 1) dev.poll();
+      dev.radarParams.values.move_threshold[3] = 66;
+      dev.offerEvent(0x8002, dev.status(dev.now()));
+      return true;
+    })()`);
+    await waitCond(`Boolean(document.querySelector('[data-testid="radar-conflict-banner"]'))`, 3000, 'same-field conflict banner');
+    assert.equal(await evaluate(socket, `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '写入并验证参数')?.disabled`), true);
+    await clickBtn('读取当前参数');
+    await waitCond(`document.querySelector('input[data-radar-gate="move.3"]')?.value === '66' && !document.querySelector('[data-testid="radar-conflict-banner"]')`, 3000, 're-read clears conflict');
+
+    // Delayed save transitions cleanly without spurious conflict
+    await evaluate(socket, `(() => { window.__mwcp.device.autoCompleteRadarOps = false; return true; })()`);
+    await setNumInput('input[data-radar-gate="move.3"]', 44);
+    await clickBtn('写入并验证参数');
+    await waitCond(`document.querySelector('[data-radar-params-state]')?.dataset?.radarParamsState === 'running'`, 2000, 'write in flight');
+    await evaluate(socket, `(() => {
+      const dev = window.__mwcp.device;
+      const job = [...dev.activeJobs.values()][0];
+      setTimeout(() => {
+        dev.applyRadarAction('radar.params_set', job.meta || {}, dev.uptime + dev.now());
+        dev.advanceJob(job.job_id, 'succeeded', { stage: 'done', result: { verified: true, verification: 'readback' } });
+      }, 150);
+      return true;
+    })()`);
+    await waitCond(`window.__mwcp.device.radarParams.values.move_threshold[3] === 44 && document.querySelector('[data-radar-params-state]')?.textContent?.includes('已写入并回读一致')`, 4000, 'delayed save finished');
+    await evaluate(socket, `window.__mwcp.device.autoCompleteRadarOps = true`);
+    assert.equal(await evaluate(socket, `document.querySelector('input[data-radar-gate="move.3"]')?.value`), '44');
+    assert.equal(await evaluate(socket, `Boolean(document.querySelector('[data-testid="radar-conflict-banner"]'))`), false);
+    await setNumInput('input[data-radar-field="max_moving_gate"]', 6);
+
+    // R6-02 Counterexample A + D & R6-03 in real Chrome DOM
+    await evaluate(socket, `(() => {
+      const dev = window.__mwcp.device;
+      window.__mwcp.actionStartSeen = false;
+      const origDispatch = dev.dispatch.bind(dev);
+      dev.dispatch = (frame, now) => {
+        if (frame.code === 0x0041) { window.__mwcp.actionStartSeen = true; return null; }
+        return origDispatch(frame, now);
+      };
+      return true;
+    })()`);
+    await clickBtn('写入并验证参数');
+    await waitCond(`window.__mwcp.actionStartSeen === true`, 3000, 'action start sent without response');
+    await clickBtn('断开');
+    await waitCond(`Boolean([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '连接设备' && !b.disabled))`, 4000, 'disconnected after interrupted write');
+
+    // Reconnect SAME Device A where max_moving_gate is STILL 8
+    await evaluate(socket, `Boolean(window.__mwcp.swapDevice({ profile: 'ld2410b', deviceId: 'chrome-ld2410b-a' }))`);
+    await clickBtn('连接设备', 6000);
+    await waitConsoleLiveReady(socket, 8000);
+    await clickBtn('配置');
+    await clickBtn('雷达参数');
+    await waitCond(`Boolean(document.querySelector('[data-testid="radar-unknown-banner"]'))`, 3000, 'unknown banner visible on A');
+
+    // Counterexample D: clicking Read Parameters and switching tabs preserves unknown banner & buttons
+    await clickBtn('读取当前参数');
+    await waitCond(`document.querySelector('input[data-radar-field="max_moving_gate"]')?.value === '8'`, 4000, 're-read works while write unknown');
+    assert.equal(await evaluate(socket, `Boolean(document.querySelector('[data-testid="radar-unknown-banner"]'))`), true);
+    await clickBtn('实时');
+    await clickBtn('配置');
+    await clickBtn('雷达参数');
+    assert.equal(await evaluate(socket, `Boolean(document.querySelector('[data-testid="radar-unknown-banner"]'))`), true);
+
+    // Check Result detects 8 !== 6 (READBACK_MISMATCH)
+    await clickBtn('核对结果');
+    await waitCond(`document.querySelector('[data-radar-params-state]')?.textContent?.includes('READBACK_MISMATCH')`, 4000, 'readback mismatch shown in DOM');
+
+    // Cross-device isolation: make Device A unknown again, switch to Device B, B sees no unknown!
+    await setNumInput('input[data-radar-field="max_moving_gate"]', 7);
+    await evaluate(socket, `(() => {
+      const dev = window.__mwcp.device;
+      const origDispatch = dev.dispatch.bind(dev);
+      window.__mwcp.actionStartSeen2 = false;
+      dev.dispatch = (frame, now) => {
+        if (frame.code === 0x0041) { window.__mwcp.actionStartSeen2 = true; return null; }
+        return origDispatch(frame, now);
+      };
+      return true;
+    })()`);
+    await clickBtn('写入并验证参数');
+    await waitCond(`window.__mwcp.actionStartSeen2 === true`, 3000, 'second interrupted write sent');
+    await clickBtn('断开');
+    await waitCond(`Boolean([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '连接设备' && !b.disabled))`, 4000, 'disconnected before B');
+
+    await evaluate(socket, `Boolean(window.__mwcp.swapDevice({ profile: 'ld2410b', deviceId: 'chrome-ld2410b-b' }))`);
+    await clickBtn('连接设备', 6000);
+    await waitConsoleLiveReady(socket, 8000);
+    await clickBtn('配置');
+    await clickBtn('雷达参数');
+    await waitCond(`Boolean(document.querySelector('[data-testid="radar-params-panel"]'))`, 3000, 'panel on B');
+    assert.equal(await evaluate(socket, `Boolean(document.querySelector('[data-testid="radar-unknown-banner"]'))`), false);
+    await clickBtn('断开');
+    await waitCond(`Boolean([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '连接设备' && !b.disabled))`, 4000, 'disconnected B');
+
+    // Back to Device A -> unknown banner preserved -> Abandon Tracking -> warning & re-read clears it
+    await evaluate(socket, `Boolean(window.__mwcp.swapDevice({ profile: 'ld2410b', deviceId: 'chrome-ld2410b-a' }))`);
+    await clickBtn('连接设备', 6000);
+    await waitConsoleLiveReady(socket, 8000);
+    await clickBtn('配置');
+    await clickBtn('雷达参数');
+    await waitCond(`Boolean(document.querySelector('[data-testid="radar-unknown-banner"]'))`, 3000, 'unknown banner restored on A');
+    await clickBtn('放弃跟踪');
+    await waitCond(`Boolean(document.querySelector('[data-testid="radar-abandoned-banner"]')) && document.querySelector('[data-testid="radar-abandoned-banner"]')?.textContent?.includes('不代表该写入未在设备上生效')`, 2000, 'abandon warning shown');
+    await clickBtn('读取当前参数');
+    await waitCond(`!document.querySelector('[data-testid="radar-abandoned-banner"]')`, 4000, 're-read clears abandon warning');
+  } finally {
+    socket?.close();
+    if (browser) await browser.close();
+    await server.close();
+  }
+});

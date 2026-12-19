@@ -5,6 +5,7 @@ import App from './src/App.jsx';
 import './src/index.css';
 import { SimulatedDevice, observation } from './src/protocol/simulator.js';
 
+const searchParams = new URLSearchParams(window.location.search);
 let virtualMs = 1000;
 const clock = {
   now() {
@@ -12,7 +13,13 @@ const clock = {
     return virtualMs;
   },
 };
-const device = new SimulatedDevice({ profile: 'r60', clock });
+const initialProfile = searchParams.get('profile') || 'r60';
+const initialDeviceId = searchParams.get('device_id') || null;
+let device = new SimulatedDevice({
+  profile: initialProfile,
+  clock,
+  ...(initialDeviceId ? { identity: { device_id: initialDeviceId } } : {}),
+});
 let readerController = null;
 const port = {
   readable: null,
@@ -52,9 +59,12 @@ const port = {
     this.writable = null;
   },
 };
-device.onWire((bytes) => {
-  try { readerController?.enqueue(bytes); } catch { /* reader already closed */ }
-});
+function attachWireListener(target) {
+  target.listeners = [(bytes) => {
+    try { readerController?.enqueue(bytes); } catch { /* reader already closed */ }
+  }];
+}
+attachWireListener(device);
 const serial = {
   mode: 'ok',
   requestCount: 0,
@@ -70,7 +80,25 @@ const serial = {
   },
 };
 Object.defineProperty(navigator, 'serial', { configurable: true, value: serial });
-window.__mwcp = { device, port, serial, observation, simulation: true };
+window.__mwcp = {
+  get device() { return device; },
+  port,
+  serial,
+  observation,
+  simulation: true,
+  swapDevice(opts = {}) {
+    if (opts.device) {
+      device = opts.device;
+    } else {
+      const nextOpts = { profile: opts.profile || initialProfile, clock };
+      if (opts.deviceId) nextOpts.identity = { device_id: opts.deviceId };
+      if (opts.autoCompleteRadarOps !== undefined) nextOpts.autoCompleteRadarOps = opts.autoCompleteRadarOps;
+      device = new SimulatedDevice(nextOpts);
+    }
+    attachWireListener(device);
+    return device;
+  },
+};
 // Browser assertions use Chinese labels; do not inherit the runner's OS locale.
 localStorage.setItem('mmwave-language', 'zh');
 createRoot(document.getElementById('root')).render(<React.StrictMode><App /></React.StrictMode>);

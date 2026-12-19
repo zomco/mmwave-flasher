@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { RADAR_PARAM_SPECS as MODEL_SPECS, validateRadarParamDraft } from './live-metrics.js';
 
 const SCALAR_KEYS = ['min_gate', 'max_gate', 'max_moving_gate', 'max_still_gate', 'unmanned_duration_s', 'out_polarity'];
@@ -61,7 +61,7 @@ export function findRadarParamsConflict(editedBase, latestLoaded, diff) {
   return conflicts;
 }
 
-function rebaseRadarDraft(editedBase, latestLoaded, draft) {
+export function rebaseRadarDraft(editedBase, latestLoaded, draft) {
   if (!editedBase || !latestLoaded || !draft) return cloneValues(latestLoaded);
   const diff = buildRadarParamsDiff(editedBase, draft);
   const next = cloneValues(latestLoaded);
@@ -84,26 +84,61 @@ export default function RadarParamsPanel({ u, session, snap, locked }) {
   const rp = snap.radarParams;
   const loaded = rp?.values || null;
   const op = snap.radarOp;
-  const busy = op?.state === 'running';
+  const commit = snap.lastCommittedRadarWrite || null;
+  const pendingWrite = snap.pendingRadarWrite || (op?.state === 'unknown' && op?.actionId === 'radar.params_set' ? op : null);
+  const writeUnknown = Boolean(pendingWrite && pendingWrite.state === 'unknown');
+  const busy = op?.state === 'running' || pendingWrite?.state === 'running';
   const [baseState, setBaseState] = useState(null);
   const [draft, setDraft] = useState(null);
   const [conflict, setConflict] = useState(null);
   const [abandonWarn, setAbandonWarn] = useState(false);
-  const loadedStamp = `${snap.generation}:${model}:${rp?.read_ms ?? 'none'}:${JSON.stringify(loaded)}`;
+  const writeAbandoned = Boolean(!writeUnknown && (abandonWarn || snap.radarAbandoned));
+  const appliedCommitSeqRef = useRef(commit?.seq ?? 0);
+  const inflightSaveRef = useRef(null);
+  const loadedStamp = `${snap.generation}:${model}:${rp?.state ?? 'none'}:${rp?.read_ms ?? 'none'}:${JSON.stringify(loaded)}`;
 
   useEffect(() => {
     if (!loaded) {
+      appliedCommitSeqRef.current = commit?.seq ?? 0;
+      inflightSaveRef.current = null;
       setBaseState(null);
       setDraft(null);
       setConflict(null);
       return;
     }
     if (!baseState || baseState.gen !== snap.generation || baseState.model !== model || !draft) {
+      appliedCommitSeqRef.current = commit?.seq ?? 0;
+      inflightSaveRef.current = null;
       setBaseState({ gen: snap.generation, model, values: cloneValues(loaded) });
       setDraft(cloneValues(loaded));
       setConflict(null);
       if (baseState?.gen !== snap.generation) setAbandonWarn(false);
       return;
+    }
+    const isOwnCommit = Boolean(
+      commit
+      && commit.seq > appliedCommitSeqRef.current
+      && (!commit.model || commit.model === model)
+    );
+    if (isOwnCommit) {
+      appliedCommitSeqRef.current = commit.seq;
+      const postEditBase = inflightSaveRef.current
+        && inflightSaveRef.current.gen === snap.generation
+        && inflightSaveRef.current.model === model
+        ? inflightSaveRef.current.submittedDraft
+        : draft;
+      const mergedDraft = postEditBase ? rebaseRadarDraft(postEditBase, loaded, draft) : cloneValues(loaded);
+      inflightSaveRef.current = null;
+      setConflict(null);
+      setDraft(mergedDraft);
+      setBaseState({ gen: snap.generation, model, values: cloneValues(loaded) });
+      return;
+    }
+    if (op?.actionId === 'radar.params_set' && op?.state === 'running') {
+      return;
+    }
+    if (op?.actionId === 'radar.params_set' && (op?.state === 'failed' || op?.state === 'unknown')) {
+      inflightSaveRef.current = null;
     }
     const currentDiff = buildRadarParamsDiff(baseState.values, draft);
     if (!Object.keys(currentDiff).length) {
@@ -120,7 +155,7 @@ export default function RadarParamsPanel({ u, session, snap, locked }) {
     setConflict(null);
     setDraft(rebaseRadarDraft(baseState.values, loaded, draft));
     setBaseState({ gen: snap.generation, model, values: cloneValues(loaded) });
-  }, [loadedStamp]);
+  }, [loadedStamp, commit?.seq ?? 0, op?.state ?? '', op?.opId ?? '']);
 
   const supportsEng = Boolean(eng?.supported || snap.actions?.some(a => a.action_id === 'radar.eng_mode'));
   const supportsRead = Boolean(rp?.supported || snap.actions?.some(a => a.action_id === 'radar.params_read'));
@@ -128,9 +163,9 @@ export default function RadarParamsPanel({ u, session, snap, locked }) {
   const validation = draft && spec ? validateRadarParamDraft(model, draft) : { ok: false };
   const diff = buildRadarParamsDiff(baseState?.values || loaded, draft);
   const hasChanges = Object.keys(diff).length > 0;
-  const writeUnknown = op?.state === 'unknown' && op?.actionId === 'radar.params_set';
-  const statusText = op?.state === 'unknown' ? u.radarParamStates.unknown
-    : op?.state === 'succeeded' && op?.actionId === 'radar.params_set' ? u.radarParamStates.verified
+  const statusText = writeUnknown ? u.radarParamStates.unknown
+    : op?.state === 'succeeded' && op?.actionId === 'radar.params_set'
+      ? (op.reconciled ? u.radarParamStates.reconciled : u.radarParamStates.verified)
       : op?.state === 'failed' ? `${u.radarParamStates.failed}${op.reason ? ` (${op.reason})` : ''}`
         : u.radarParamStates[rp?.state] || rp?.state || u.radarParamStates.unloaded;
 
@@ -170,10 +205,11 @@ export default function RadarParamsPanel({ u, session, snap, locked }) {
       <div className="flex flex-wrap gap-2">
         <button type="button" className="secondary-button" disabled={locked || busy}
           onClick={async () => {
+            inflightSaveRef.current = null;
             setConflict(null);
             setAbandonWarn(false);
             const res = await session.readRadarParams();
-            if (res?.ok && session.status?.radar_params?.values) {
+            if (res?.ok && session.status?.radar_params?.state === 'ready' && session.status?.radar_params?.values) {
               const latest = cloneValues(session.status.radar_params.values);
               setBaseState({ gen: snap.generation, model, values: latest });
               setDraft(cloneValues(latest));
@@ -187,7 +223,7 @@ export default function RadarParamsPanel({ u, session, snap, locked }) {
         </>}
       </div>
       {writeUnknown && <p role="alert" data-testid="radar-unknown-banner" className="text-sm text-amber-700 dark:text-amber-300">{u.radarUnknownBanner}</p>}
-      {abandonWarn && !writeUnknown && <p role="status" data-testid="radar-abandoned-banner" className="text-sm text-amber-700 dark:text-amber-300">{u.radarAbandoned}</p>}
+      {writeAbandoned && <p role="status" data-testid="radar-abandoned-banner" className="text-sm text-amber-700 dark:text-amber-300">{u.radarAbandoned}</p>}
       {conflict && conflict.length > 0 && <p role="alert" data-testid="radar-conflict-banner" className="text-sm text-red-600">{u.radarConflict} ({conflict.join(', ')})</p>}
       {draft && <>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -220,7 +256,14 @@ export default function RadarParamsPanel({ u, session, snap, locked }) {
         <div className="flex flex-wrap gap-2">
           <button type="button" className="primary-button"
             disabled={locked || busy || !supportsWrite || !hasChanges || !validation.ok || Boolean(conflict) || writeUnknown}
-            onClick={() => session.setRadarParams(diff, baseState?.values || loaded)}>{u.radarSave}</button>
+            onClick={() => {
+              inflightSaveRef.current = {
+                gen: snap.generation,
+                model,
+                submittedDraft: cloneValues(draft),
+              };
+              session.setRadarParams(diff, baseState?.values || loaded);
+            }}>{u.radarSave}</button>
           <button type="button" className="secondary-button" disabled={locked || busy || (!hasChanges && !conflict)}
             onClick={() => {
               setConflict(null);
