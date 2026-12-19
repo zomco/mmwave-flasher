@@ -8,6 +8,7 @@ import {
   hasExpectedRadarParams,
   isValidUint32Ms,
   radarValuesMatch,
+  validateRadarParamsSnapshot,
   validateRadarReadback,
 } from './radar-readback.js';
 import {
@@ -19,6 +20,7 @@ const HELLO_WAIT_MS = 8000;
 const RECORD_MAX = 240;
 const LOG_MAX = 80;
 const ATTEMPT_MAX = 8;
+const MAX_RADAR_BASELINES = 32;
 // Firmware allows 60 seconds for provisioning. Leave time for the final
 // JOB_GET and network readback, even when a response or heartbeat takes a slot.
 const WIFI_FOLLOW_MS = 75000;
@@ -141,6 +143,7 @@ export class ConsoleSession {
     this.jobs = [];
     this.radarOp = null;
     this.pendingRadarOps = new Map();
+    this.radarParamsBaselines = new Map();
     this.lastCommittedRadarWrite = null;
     this.radarWriteCommitSeq = 0;
     this.radarTxSeq = 0;
@@ -777,9 +780,7 @@ export class ConsoleSession {
       this.logs.push(redact(frame.json));
       if (this.logs.length > LOG_MAX) this.logs.splice(0, this.logs.length - LOG_MAX);
     } else if (frame.code === CODE.STATUS_CHANGED) {
-      const nextStatus = redact(frame.json);
-      this.status = Object.assign({}, this.status || {}, nextStatus);
-      this.applyRadarFirmwareStatus(nextStatus);
+      this.applyStatusSnapshot(frame.json, { merge: true });
     } else if (frame.code === CODE.CONFIG_CHANGED) {
       const payload = frame.json || {};
       const ownWrite = payload.op_id && payload.op_id === this.save.opId;
@@ -1251,21 +1252,89 @@ export class ConsoleSession {
     }
   }
 
-  async refreshStatus(owner = null) {
+  trustedRadarBaseline(devKey = radarOpKey(this.identity), bootId = this.bootId) {
+    if (!devKey || !bootId) return null;
+    const entry = this.radarParamsBaselines.get(devKey);
+    if (!entry || entry.bootId !== bootId || !isValidUint32Ms(entry.readMs)) return null;
+    return entry;
+  }
+
+  pruneRadarBaselines(activeKey = null) {
+    if (this.radarParamsBaselines.size <= MAX_RADAR_BASELINES) return;
+    for (const key of this.radarParamsBaselines.keys()) {
+      if (this.radarParamsBaselines.size <= MAX_RADAR_BASELINES) break;
+      if (key === activeKey || this.pendingRadarOps.has(key)) continue;
+      this.radarParamsBaselines.delete(key);
+    }
+  }
+
+  applyStatusSnapshot(rawStatus, options = {}) {
+    const merge = Boolean(options.merge);
+    const client = options.client ?? this.client;
+    const generation = options.generation ?? this.generation;
+    const bootId = options.bootId ?? this.bootId;
+    const identity = options.identity ?? this.identity;
+    if (!client || this.client !== client || this.generation !== generation || this.bootId !== bootId) {
+      return { applied: false, status: this.status, rawStatus: null };
+    }
+    const rawRedacted = redact(rawStatus);
+    const nextStatus = merge
+      ? Object.assign({}, this.status || {}, rawRedacted)
+      : Object.assign({}, rawRedacted);
+    const devKey = radarOpKey(identity);
+    const configuredModel = normalizedRadarModel(identity);
+    const trusted = this.trustedRadarBaseline(devKey, bootId);
+    if (rawRedacted && Object.hasOwn(rawRedacted, 'radar_params')) {
+      const check = validateRadarParamsSnapshot(rawRedacted.radar_params, {
+        configuredModel,
+        baseline: trusted
+          ? { trustedBootId: trusted.bootId, trustedReadMs: trusted.readMs, currentBootId: bootId }
+          : { currentBootId: bootId },
+      });
+      if (check.ok && devKey && bootId) {
+        const acceptedParams = clone(rawRedacted.radar_params);
+        this.radarParamsBaselines.delete(devKey);
+        this.radarParamsBaselines.set(devKey, {
+          bootId,
+          readMs: check.readMs,
+          trustedParams: clone(acceptedParams),
+        });
+        this.pruneRadarBaselines(devKey);
+        nextStatus.radar_params = acceptedParams;
+      } else if (trusted) {
+        // Keep last trusted params for display when incoming snapshot is stale or invalid.
+        nextStatus.radar_params = clone(trusted.trustedParams);
+      } else {
+        nextStatus.radar_params = clone(rawRedacted.radar_params);
+      }
+    } else if (merge && trusted && !Object.hasOwn(nextStatus, 'radar_params')) {
+      nextStatus.radar_params = clone(trusted.trustedParams);
+    }
+    this.status = nextStatus;
+    this.applyRadarFirmwareStatus(nextStatus);
+    return { applied: true, status: this.status, rawStatus: rawRedacted };
+  }
+
+  async refreshStatus(owner = null, options = {}) {
     const run = owner
       ? () => this.call(() => owner.client.request(CODE.STATUS_GET, {}), true, () => this.ownsSend(owner))
       : () => this.call(() => this.client.request(CODE.STATUS_GET, {}));
     const frame = await run();
-    if (owner && !this.ownsSend(owner)) return null;
+    if (owner && !this.ownsSend(owner)) return options.withRaw ? { status: null, rawStatus: null } : null;
     if (!frame.json || frame.json.ok !== true) {
       const code = frame.json && frame.json.error ? frame.json.error.code : 'status_rejected';
       throw new Error(code);
     }
-    this.status = redact(frame.json.result);
-    this.applyRadarFirmwareStatus(this.status);
+    const res = this.applyStatusSnapshot(frame.json.result, {
+      merge: false,
+      client: owner ? owner.client : this.client,
+      generation: owner ? owner.generation : this.generation,
+      bootId: owner ? owner.bootId : this.bootId,
+      identity: this.identity,
+    });
     this.syncDataLayers();
     this.emit();
-    return this.status;
+    return options.withRaw ? { status: res.status, rawStatus: res.rawStatus } : res.status;
   }
 
   clearWifiTimer() {
@@ -1282,8 +1351,14 @@ export class ConsoleSession {
       if (frame.json?.ok) {
         if (code === CODE.DEVICE_INFO) this.mergeDeviceInfo(frame.json.result);
         else {
-          this.status = redact(frame.json.result);
-          this.applyRadarFirmwareStatus(this.status);
+          this.applyStatusSnapshot(frame.json.result, {
+            merge: false,
+            client: owner.client,
+            generation: owner.generation,
+            bootId: owner.bootId,
+            identity: this.identity,
+          });
+          this.syncDataLayers();
         }
         this.emit();
       }
@@ -1691,7 +1766,8 @@ export class ConsoleSession {
       return { ok: false, unknown: true, indeterminate: true, reason: 'missing_expected_params' };
     }
     const recoveryId = ++this.radarRecoverySeq;
-    const beforeReadMs = isValidUint32Ms(this.status?.radar_params?.read_ms) ? this.status.radar_params.read_ms : null;
+    const trustedAtStart = this.trustedRadarBaseline(devKey, this.bootId);
+    const beforeReadMs = trustedAtStart ? trustedAtStart.readMs : null;
     const owner = {
       recoveryId,
       client: this.client,
@@ -1735,12 +1811,16 @@ export class ConsoleSession {
       && typeof readJob.op_id === 'string' && readJob.op_id === read.opId
       && readJob.action_id === 'radar.params_read'
     );
+    const liveTrusted = this.trustedRadarBaseline(owner.deviceKey, owner.bootId);
     const verdict = validateRadarReadback({
-      status: read?.status ?? null,
+      status: read?.rawStatus ?? null,
       expected: pending.expectedParams,
       configuredModel: owner.configuredModel,
       baseline: {
+        beforeBootId: owner.bootId,
         beforeReadMs: owner.beforeReadMs,
+        trustedBootId: liveTrusted?.bootId ?? null,
+        trustedReadMs: liveTrusted?.readMs ?? null,
         prevReadMs: owner.prevReadMs,
         prevBootId: owner.prevBootId,
         currentBootId: owner.bootId,
@@ -1839,7 +1919,8 @@ export class ConsoleSession {
     const txSeq = isWrite ? ++this.radarTxSeq : null;
     const expectedParams = isWrite ? clone(params) : null;
     const baseValues = isWrite && options.baseValues ? clone(options.baseValues) : null;
-    const prevReadMs = isValidUint32Ms(this.status?.radar_params?.read_ms) ? this.status.radar_params.read_ms : null;
+    const trustedAtStart = this.trustedRadarBaseline(owner.deviceKey, owner.bootId);
+    const prevReadMs = trustedAtStart ? trustedAtStart.readMs : null;
     const prevBootId = owner.bootId ?? null;
     const startedAtMs = this.now();
     const makePending = (state, reason, jobId = null, sent = false) => ({
@@ -2018,8 +2099,11 @@ export class ConsoleSession {
               return { ok: false, reason: 'unverified_result', job };
             }
             let syncedStatus;
+            let syncedRawStatus;
             try {
-              syncedStatus = await this.refreshStatus(owner);
+              const syncRes = await this.refreshStatus(owner, { withRaw: true });
+              syncedStatus = syncRes?.status ?? null;
+              syncedRawStatus = syncRes?.rawStatus ?? null;
             } catch (error) {
               const reason = error?.message || 'status_sync_failed';
               if (isWrite) {
@@ -2038,12 +2122,16 @@ export class ConsoleSession {
               return { ok: false, reason: 'session_changed' };
             }
             if (isWrite) {
+              const liveTrusted = this.trustedRadarBaseline(owner.deviceKey, owner.bootId);
               const verdict = validateRadarReadback({
-                status: syncedStatus,
+                status: syncedRawStatus,
                 expected: expectedParams,
                 configuredModel: owner.configuredModel,
                 baseline: {
+                  beforeBootId: owner.bootId,
                   beforeReadMs: prevReadMs,
+                  trustedBootId: liveTrusted?.bootId ?? null,
+                  trustedReadMs: liveTrusted?.readMs ?? null,
                   prevReadMs,
                   prevBootId,
                   currentBootId: owner.bootId,
@@ -2088,7 +2176,7 @@ export class ConsoleSession {
               };
               this.emit();
             }
-            return { ok: true, opId, job, status: syncedStatus };
+            return { ok: true, opId, job, status: syncedStatus, rawStatus: syncedRawStatus };
           }
           if (job.state === 'failed') {
             try { await this.refreshStatus(owner); } catch { /* keep terminal job failure */ }

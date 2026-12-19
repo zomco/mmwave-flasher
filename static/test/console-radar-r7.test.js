@@ -601,3 +601,469 @@ test('R7-02 Scenarios 1-14: readback freshness, uint32 wrap, reboot reset, field
     }).verdict, 'MATCH');
   }
 });
+
+test('R7-R1-01 Counterexample A parameterized across LD2410B/LD2410C/LD2412/LD2420 & Groups A/B/C/F/J', async (t) => {
+  const MODELS = [
+    { profile: 'ld2410b', field: 'max_moving_gate', actual: 8, target: 7 },
+    { profile: 'ld2410c', field: 'max_moving_gate', actual: 8, target: 7 },
+    { profile: 'ld2412', field: 'max_gate', actual: 12, target: 11 },
+    { profile: 'ld2420', field: 'max_gate', actual: 12, target: 11 },
+  ];
+
+  for (const m of MODELS) {
+    await t.test(`${m.profile}: repeated 200 and 250 never clear baseline 300; valid 400 resolves`, async () => {
+      const clock = createClock(10000);
+      const session = createSession(clock);
+      const devId = `r7r1-a-${m.profile}`;
+      const bootId = 'aaaa1111bbbb2222cccc3333dddd4444';
+
+      const d1 = wiredDevice(clock, m.profile, { autoCompleteRadarOps: false, identity: { device_id: devId } });
+      d1.device.bootId = bootId;
+      d1.device.radarParams.values[m.field] = m.actual;
+      d1.device.radarParams.read_ms = 100;
+      await session.attach(d1.transport);
+      const w = session.setRadarParams({ [m.field]: m.target }, structuredClone(d1.device.radarParams.values));
+      await waitForActionStart(d1.device, 1);
+      const originalPendingOpId = session.snapshot().pendingRadarWrite.opId;
+      const originalPendingTxSeq = session.snapshot().pendingRadarWrite.txSeq;
+      clock.advance(20);
+      await session.stop();
+      await w;
+
+      clock.advance(1100);
+      const d2 = wiredDevice(clock, m.profile, { identity: { device_id: devId } });
+      d2.device.bootId = bootId;
+      d2.device.radarParams.values[m.field] = m.actual;
+      d2.device.radarParams.read_ms = 300;
+      let statusOverride = null;
+      const realStatus = d2.device.status.bind(d2.device);
+      d2.device.status = (now) => {
+        const body = structuredClone(realStatus(now));
+        if (statusOverride) statusOverride(body);
+        return body;
+      };
+      await session.attach(d2.transport);
+      assert.equal(session.snapshot().status?.radar_params?.read_ms, 300);
+
+      // Group A: repeat stale 200 twice (100 -> 300 -> 200 -> 200)
+      statusOverride = (body) => {
+        body.radar_params.state = 'ready';
+        body.radar_params.read_ms = 200;
+        body.radar_params.values[m.field] = m.target;
+      };
+      for (const round of [1, 2]) {
+        const res = await session.recoverRadarOp();
+        assert.equal(res.ok, false, `${m.profile} stale 200 round ${round} must fail`);
+        assert.equal(res.unknown, true);
+        assert.equal(res.indeterminate, true);
+        assert.equal(res.reason, 'stale_readback_time');
+        const p = session.snapshot().pendingRadarWrite;
+        assert.equal(p?.opId, originalPendingOpId);
+        assert.equal(p?.txSeq, originalPendingTxSeq);
+        assert.equal(p?.expectedParams?.[m.field], m.target);
+        assert.equal(p?.state, 'unknown');
+        assert.equal(session.snapshot().status?.radar_params?.read_ms, 300);
+        assert.equal(session.snapshot().status?.radar_params?.values?.[m.field], m.actual);
+        assert.equal((await session.setRadarParams({ [m.field]: m.actual })).reason, 'pending_radar_write');
+      }
+
+      // Group B: higher stale 250 still < 300 baseline (100 -> 300 -> 200 -> 250)
+      statusOverride = (body) => {
+        body.radar_params.state = 'ready';
+        body.radar_params.read_ms = 250;
+        body.radar_params.values[m.field] = m.target;
+      };
+      const res250 = await session.recoverRadarOp();
+      assert.equal(res250.ok, false);
+      assert.equal(res250.indeterminate, true);
+      assert.equal(res250.reason, 'stale_readback_time');
+      assert.equal(session.snapshot().pendingRadarWrite?.opId, originalPendingOpId);
+      assert.equal(session.snapshot().status?.radar_params?.read_ms, 300);
+
+      // Group F (mismatch control): valid 400 with actual device value yields READBACK_MISMATCH
+      statusOverride = (body) => {
+        body.radar_params.state = 'ready';
+        body.radar_params.read_ms = 400;
+        body.radar_params.values[m.field] = m.actual;
+      };
+      const recMismatch = await session.recoverRadarOp();
+      assert.equal(recMismatch.ok, false);
+      assert.equal(recMismatch.matched, false);
+      assert.equal(recMismatch.reason, 'READBACK_MISMATCH');
+      assert.equal(session.snapshot().pendingRadarWrite, null);
+      await session.stop();
+
+      // Group F (match control): 100 -> write -> 300 -> 200 -> 400 (target) resolves MATCH
+      clock.advance(1100);
+      const d3 = wiredDevice(clock, m.profile, { autoCompleteRadarOps: false, identity: { device_id: `${devId}-ctrl` } });
+      d3.device.bootId = bootId;
+      d3.device.radarParams.values[m.field] = m.actual;
+      d3.device.radarParams.read_ms = 100;
+      await session.attach(d3.transport);
+      const wCtrl = session.setRadarParams({ [m.field]: m.target }, structuredClone(d3.device.radarParams.values));
+      await waitForActionStart(d3.device, 1);
+      clock.advance(20);
+      await session.stop();
+      await wCtrl;
+
+      clock.advance(1100);
+      const d4 = wiredDevice(clock, m.profile, { identity: { device_id: `${devId}-ctrl` } });
+      d4.device.bootId = bootId;
+      d4.device.radarParams.values[m.field] = m.target;
+      d4.device.radarParams.read_ms = 300;
+      let ctrlMode = 'attach';
+      const realStatus4 = d4.device.status.bind(d4.device);
+      d4.device.status = (now) => {
+        const body = structuredClone(realStatus4(now));
+        if (ctrlMode === 'stale') {
+          body.radar_params.state = 'ready';
+          body.radar_params.read_ms = 200;
+        } else if (ctrlMode === 'match') {
+          body.radar_params.state = 'ready';
+          body.radar_params.read_ms = 400;
+          body.radar_params.values[m.field] = m.target;
+        }
+        return body;
+      };
+      await session.attach(d4.transport);
+      ctrlMode = 'stale';
+      assert.equal((await session.recoverRadarOp()).reason, 'stale_readback_time');
+      ctrlMode = 'match';
+      const recMatch = await session.recoverRadarOp();
+      assert.equal(recMatch.ok, true);
+      assert.equal(recMatch.matched, true);
+      assert.equal(recMatch.reconciled, true);
+      assert.equal(session.snapshot().pendingRadarWrite, null);
+      await session.stop();
+    });
+  }
+});
+
+test('R7-R1-01 Counterexample B & Groups C/D/E/G/H/I/J: STATUS_CHANGED interleaving, invalid isolation, auxiliary reads, reboot, wrap, switch & non-polluting status updates', async (t) => {
+  await t.test('Counterexample B & Group D: STATUS_CHANGED(9104) before stale STATUS_GET(200) keeps 9104 and preserves other status fields', async () => {
+    const clock = createClock(1000);
+    const session = createSession(clock);
+    const bootId = 'bbbb1111222233334444555566667777';
+    const devId = 'r7r1-b-interleave';
+
+    const d1 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: devId } });
+    d1.device.bootId = bootId;
+    d1.device.radarParams.values.max_moving_gate = 8;
+    d1.device.radarParams.read_ms = 100;
+    await session.attach(d1.transport);
+    const w = session.setRadarParams({ max_moving_gate: 7 }, structuredClone(d1.device.radarParams.values));
+    await waitForActionStart(d1.device, 1);
+    const pendingOpId = session.snapshot().pendingRadarWrite.opId;
+    clock.advance(20);
+    await session.stop();
+    await w;
+
+    clock.advance(500);
+    const d2 = wiredDevice(clock, 'ld2410b', { identity: { device_id: devId } });
+    d2.device.bootId = bootId;
+    d2.device.radarParams.values.max_moving_gate = 8;
+    d2.device.radarParams.read_ms = 100;
+    await session.attach(d2.transport);
+
+    let step = 'normal';
+    const realStatus = d2.device.status.bind(d2.device);
+    d2.device.status = (now) => {
+      const body = structuredClone(realStatus(now));
+      if (step === 'interleave') {
+        body.radar_params.state = 'ready';
+        body.radar_params.read_ms = 200;
+        body.radar_params.values.max_moving_gate = 7;
+        body.radar_link = 'healthy';
+        body.radar_firmware_version = 'V2.05.99999999';
+        body.radar_engineering = { supported: false, active: true, state: 'always_on', last_error: null, updated_ms: 9104 };
+        body.wifi = { ...body.wifi, state: 'connected', ssid: 'LabNet', ip: '192.168.1.50' };
+      } else if (step === 'fresh') {
+        body.radar_params.state = 'ready';
+        body.radar_params.read_ms = 9200;
+        body.radar_params.values.max_moving_gate = 8;
+      }
+      return body;
+    };
+
+    step = 'interleave';
+    d2.device.autoCompleteRadarOps = false;
+    const pWait = pauseWait(session);
+    const recP = session.recoverRadarOp();
+    await pWait.ready;
+    // Open a fresh 1s status event window while recoverRadarOp's radar.params_read is in-flight,
+    // genuinely deliver STATUS_CHANGED(9104, gate=8), then complete radar.params_read and return stale STATUS_GET(200, gate=7).
+    clock.advance(1100);
+    const ev = structuredClone(realStatus(clock.now()));
+    ev.radar_params.state = 'ready';
+    ev.radar_params.read_ms = 9104;
+    ev.radar_params.values.max_moving_gate = 8;
+    d2.device.offerEvent(CODE.STATUS_CHANGED, ev);
+    d2.device.releaseEvents(clock.now());
+    const readJob = Array.from(d2.device.activeJobs.values())[0];
+    d2.device.advanceJob(readJob.job_id, 'succeeded', { stage: 'done', result: { verified: false, verification: 'none' } });
+    pWait.resume();
+    const rec = await recP;
+    assert.equal(rec.ok, false);
+    assert.equal(rec.unknown, true);
+    assert.equal(rec.indeterminate, true);
+    assert.equal(rec.reason, 'stale_readback_time');
+    assert.equal(session.snapshot().pendingRadarWrite?.opId, pendingOpId);
+    assert.equal(session.snapshot().pendingRadarWrite?.state, 'unknown');
+    // Trusted radar_params stays 9104 (gate=8) while non-radar fields in same STATUS_GET still update!
+    assert.equal(session.snapshot().status?.radar_params?.read_ms, 9104);
+    assert.equal(session.snapshot().status?.radar_params?.values?.max_moving_gate, 8);
+    assert.equal(session.snapshot().status?.wifi?.ssid, 'LabNet');
+    assert.equal(session.snapshot().identity?.radar_firmware_version, 'V2.05.99999999');
+
+    step = 'fresh';
+    d2.device.autoCompleteRadarOps = true;
+    const mismatch = await session.recoverRadarOp();
+    assert.equal(mismatch.ok, false);
+    assert.equal(mismatch.matched, false);
+    assert.equal(mismatch.reason, 'READBACK_MISMATCH');
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+    await session.stop();
+  });
+
+  await t.test('Group C & VIII.14: invalid snapshots (null/missing field/failed) neither lower 300 baseline nor substitute cached 300 as success', async () => {
+    const clock = createClock(30000);
+    const session = createSession(clock);
+    const bootId = 'cccc1111222233334444555566667777';
+    const devId = 'r7r1-c-invalid';
+
+    const d1 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: devId } });
+    d1.device.bootId = bootId;
+    d1.device.radarParams.values.max_moving_gate = 8;
+    d1.device.radarParams.read_ms = 100;
+    await session.attach(d1.transport);
+    const w = session.setRadarParams({ max_moving_gate: 7 }, structuredClone(d1.device.radarParams.values));
+    await waitForActionStart(d1.device, 1);
+    clock.advance(20);
+    await session.stop();
+    await w;
+
+    clock.advance(1100);
+    const d2 = wiredDevice(clock, 'ld2410b', { identity: { device_id: devId } });
+    d2.device.bootId = bootId;
+    d2.device.radarParams.values.max_moving_gate = 8;
+    d2.device.radarParams.read_ms = 300;
+    let mode = 'attach';
+    const realStatus = d2.device.status.bind(d2.device);
+    d2.device.status = (now) => {
+      const body = structuredClone(realStatus(now));
+      if (mode === 'null_ms') {
+        body.radar_params.state = 'ready';
+        body.radar_params.read_ms = null;
+        body.radar_params.values.max_moving_gate = 7;
+      } else if (mode === 'missing_field') {
+        body.radar_params.state = 'ready';
+        body.radar_params.read_ms = 350;
+        delete body.radar_params.values.max_moving_gate;
+      } else if (mode === 'failed_state') {
+        body.radar_params.state = 'failed';
+        body.radar_params.read_ms = 360;
+        body.radar_params.values.max_moving_gate = 7;
+      } else if (mode === 'stale_200') {
+        body.radar_params.state = 'ready';
+        body.radar_params.read_ms = 200;
+        body.radar_params.values.max_moving_gate = 7;
+      }
+      return body;
+    };
+    await session.attach(d2.transport);
+
+    for (const bad of ['null_ms', 'missing_field', 'failed_state']) {
+      mode = bad;
+      const rBad = await session.recoverRadarOp();
+      assert.equal(rBad.ok, false, `${bad} must not succeed`);
+      assert.equal(rBad.indeterminate, true);
+      assert.ok(session.snapshot().pendingRadarWrite);
+      assert.equal(session.snapshot().status?.radar_params?.read_ms, 300);
+
+      mode = 'stale_200';
+      const rStale = await session.recoverRadarOp();
+      assert.equal(rStale.ok, false, `${bad} followed by 200 must stay rejected against 300`);
+      assert.equal(rStale.reason, 'stale_readback_time');
+      assert.equal(session.snapshot().status?.radar_params?.read_ms, 300);
+    }
+
+    // Rule VIII.14: even if cached trusted snapshot on device had target=7 at read_ms=300, a null-read_ms recover MUST NOT reuse cached 300 as success
+    await session.abandonRadarOp();
+    clock.advance(1100);
+    const d3 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: `${devId}-cache` } });
+    d3.device.bootId = bootId;
+    d3.device.radarParams.values.max_moving_gate = 8;
+    d3.device.radarParams.read_ms = 100;
+    await session.attach(d3.transport);
+    const w2 = session.setRadarParams({ max_moving_gate: 7 }, structuredClone(d3.device.radarParams.values));
+    await waitForActionStart(d3.device, 1);
+    clock.advance(20);
+    await session.stop();
+    await w2;
+
+    clock.advance(1100);
+    const d4 = wiredDevice(clock, 'ld2410b', { identity: { device_id: `${devId}-cache` } });
+    d4.device.bootId = bootId;
+    d4.device.radarParams.values.max_moving_gate = 7;
+    d4.device.radarParams.read_ms = 300;
+    let injectNullAfterAttach = false;
+    const realStatus4 = d4.device.status.bind(d4.device);
+    d4.device.status = (now) => {
+      const body = structuredClone(realStatus4(now));
+      if (injectNullAfterAttach) {
+        body.radar_params.state = 'ready';
+        body.radar_params.read_ms = null;
+        body.radar_params.values.max_moving_gate = 7;
+      }
+      return body;
+    };
+    await session.attach(d4.transport); // caches trusted 300 (gate=7)
+    injectNullAfterAttach = true;
+    const recNull = await session.recoverRadarOp();
+    assert.equal(recNull.ok, false);
+    assert.equal(recNull.indeterminate, true);
+    assert.equal(recNull.reason, 'missing_readback_time');
+    assert.ok(session.snapshot().pendingRadarWrite);
+    await session.stop();
+  });
+
+  await t.test('Group E & Invariant VIII.3: normal read/refreshStatus/refreshHardware/STATUS_CHANGED/same-boot reconnect cannot downgrade 300 baseline', async () => {
+    const clock = createClock(60000);
+    const session = createSession(clock);
+    const bootId = 'eeee1111222233334444555566667777';
+    const devId = 'r7r1-e-aux';
+
+    const d1 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: devId } });
+    d1.device.bootId = bootId;
+    d1.device.radarParams.values.max_moving_gate = 8;
+    d1.device.radarParams.read_ms = 100;
+    await session.attach(d1.transport);
+    const w = session.setRadarParams({ max_moving_gate: 7 }, structuredClone(d1.device.radarParams.values));
+    await waitForActionStart(d1.device, 1);
+    clock.advance(20);
+    await session.stop();
+    await w;
+
+    clock.advance(1100);
+    const d2 = wiredDevice(clock, 'ld2410b', { identity: { device_id: devId } });
+    d2.device.bootId = bootId;
+    d2.device.radarParams.values.max_moving_gate = 8;
+    d2.device.radarParams.read_ms = 300;
+    let stale200 = false;
+    const realStatus = d2.device.status.bind(d2.device);
+    d2.device.status = (now) => {
+      const body = structuredClone(realStatus(now));
+      if (stale200) {
+        body.radar_params.state = 'ready';
+        body.radar_params.read_ms = 200;
+        body.radar_params.values.max_moving_gate = 7;
+      }
+      return body;
+    };
+    await session.attach(d2.transport); // establishes trusted 300 on (devId, bootId)
+
+    stale200 = true;
+    await session.readRadarParams();
+    await session.refreshStatus();
+    await session.refreshHardware();
+    const staleEv = structuredClone(realStatus(clock.now()));
+    staleEv.radar_params.read_ms = 200;
+    staleEv.radar_params.values.max_moving_gate = 7;
+    d2.device.offerEvent(CODE.STATUS_CHANGED, staleEv);
+    d2.device.releaseEvents(clock.now());
+    await Promise.resolve();
+    assert.equal(session.snapshot().status?.radar_params?.read_ms, 300);
+
+    // Same-boot disconnect + reconnect receiving stale 200 at attach must STILL keep 300 baseline!
+    await session.stop();
+    clock.advance(1100);
+    const d3 = wiredDevice(clock, 'ld2410b', { identity: { device_id: devId } });
+    d3.device.bootId = bootId;
+    const realStatus3 = d3.device.status.bind(d3.device);
+    d3.device.status = (now) => {
+      const body = structuredClone(realStatus3(now));
+      body.radar_params.state = 'ready';
+      body.radar_params.read_ms = 200;
+      body.radar_params.values.max_moving_gate = 7;
+      return body;
+    };
+    await session.attach(d3.transport);
+    const recAfterReconnect = await session.recoverRadarOp();
+    assert.equal(recAfterReconnect.ok, false);
+    assert.equal(recAfterReconnect.reason, 'stale_readback_time');
+    assert.ok(session.snapshot().pendingRadarWrite);
+    await session.stop();
+  });
+
+  await t.test('Groups G/H/I/J: reboot (50000->120), uint32 wrap (0xFFFFFFF0->100), device switch isolation & zero-value sparse writes', async () => {
+    const clock = createClock(90000);
+    const session = createSession(clock);
+    const bootA1 = 'aaaa0000000000000000000000000001';
+    const bootA2 = 'aaaa0000000000000000000000000002';
+    const bootB = 'bbbb0000000000000000000000000001';
+
+    // Device A at read_ms = 50000 -> pending write
+    const dA1 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: 'r7r1-dev-a' } });
+    dA1.device.bootId = bootA1;
+    dA1.device.radarParams.read_ms = 50000;
+    await session.attach(dA1.transport);
+    const wA = session.setRadarParams({ max_moving_gate: 7 }, structuredClone(dA1.device.radarParams.values));
+    await waitForActionStart(dA1.device, 1);
+    clock.advance(20);
+    await session.stop();
+    await wA;
+
+    // Group I: Device B attaches with lower read_ms = 120 -> unaffected by Device A's 50000!
+    clock.advance(1100);
+    const dB = wiredDevice(clock, 'ld2410b', { identity: { device_id: 'r7r1-dev-b' } });
+    dB.device.bootId = bootB;
+    dB.device.radarParams.read_ms = 120;
+    await session.attach(dB.transport);
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+    assert.equal(session.snapshot().status?.radar_params?.read_ms, 120);
+    // Group J: sparse write preserving zero value on Device B
+    const bSave = await session.setRadarParams(
+      { move_threshold: [null, null, null, 0, null, null, null, null, null] },
+      structuredClone(dB.device.radarParams.values),
+    );
+    assert.equal(bSave.ok, true);
+    assert.equal(dB.device.radarParams.values.move_threshold[3], 0);
+    await session.stop();
+
+    // Group G: Reconnect Device A after REBOOT (bootA2, read_ms = 120, gate = 7) -> succeeds!
+    clock.advance(1100);
+    const dA2 = wiredDevice(clock, 'ld2410b', { identity: { device_id: 'r7r1-dev-a' } });
+    dA2.device.bootId = bootA2;
+    dA2.device.radarParams.read_ms = 120;
+    dA2.device.radarParams.values.max_moving_gate = 7;
+    await session.attach(dA2.transport);
+    assert.ok(session.snapshot().pendingRadarWrite);
+    const recReboot = await session.recoverRadarOp();
+    assert.equal(recReboot.ok, true);
+    assert.equal(recReboot.matched, true);
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+
+    // Group H: Same-boot uint32 wraparound (0xFFFFFFF0 -> 100) succeeds!
+    dA2.device.autoCompleteRadarOps = false;
+    dA2.device.radarParams.read_ms = 0xfffffff0;
+    await session.refreshStatus();
+    clock.advance(1100);
+    const wWrap = session.setRadarParams({ max_moving_gate: 6 }, structuredClone(dA2.device.radarParams.values));
+    await waitForActionStart(dA2.device, 1);
+    clock.advance(20);
+    await session.stop();
+    await wWrap;
+
+    clock.advance(1100);
+    const dA3 = wiredDevice(clock, 'ld2410b', { identity: { device_id: 'r7r1-dev-a' } });
+    dA3.device.bootId = bootA2;
+    dA3.device.radarParams.read_ms = 100;
+    dA3.device.radarParams.values.max_moving_gate = 6;
+    await session.attach(dA3.transport);
+    const recWrap = await session.recoverRadarOp();
+    assert.equal(recWrap.ok, true);
+    assert.equal(recWrap.matched, true);
+    assert.equal(session.snapshot().pendingRadarWrite, null);
+    await session.stop();
+  });
+});

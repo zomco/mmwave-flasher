@@ -144,6 +144,71 @@ export function radarValuesMatch(expected, actual) {
   return true;
 }
 
+function isBaselineStale(baseline, readMs, currentBoot) {
+  if (!baseline) return false;
+  if (
+    baseline.trustedBootId != null
+    && currentBoot != null
+    && baseline.trustedBootId === currentBoot
+    && isValidUint32Ms(baseline.trustedReadMs)
+    && isUint32Backward(baseline.trustedReadMs, readMs)
+  ) {
+    return true;
+  }
+  const beforeSameBoot = baseline.beforeBootId == null || currentBoot == null || baseline.beforeBootId === currentBoot;
+  if (beforeSameBoot && isValidUint32Ms(baseline.beforeReadMs) && isUint32Backward(baseline.beforeReadMs, readMs)) {
+    return true;
+  }
+  const prevBoot = baseline.prevBootId ?? null;
+  if (
+    currentBoot != null
+    && prevBoot != null
+    && currentBoot === prevBoot
+    && isValidUint32Ms(baseline.prevReadMs)
+    && isUint32Backward(baseline.prevReadMs, readMs)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Validates a raw incoming `status.radar_params` snapshot for completeness,
+ * readiness, model consistency, and monotonic uint32 read_ms within the active
+ * boot session. Used both to gate trusted baseline advancement/display state
+ * and by readback verdict evaluation.
+ */
+export function validateRadarParamsSnapshot(rp, { configuredModel = null, baseline = null } = {}) {
+  if (!rp || typeof rp !== 'object' || Array.isArray(rp) || rp.state !== 'ready') {
+    return { ok: false, reason: 'invalid_readback_status', readMs: null, model: null, values: null, specInfo: null };
+  }
+  const normExpectedModel = normalizedModel(configuredModel);
+  const rpModel = normalizedModel(rp.model);
+  if (rpModel && normExpectedModel && rpModel !== normExpectedModel) {
+    return { ok: false, reason: 'model_mismatch', readMs: null, model: rpModel, values: null, specInfo: null };
+  }
+  if (rp.read_ms == null) {
+    return { ok: false, reason: 'missing_readback_time', readMs: null, model: rpModel, values: null, specInfo: null };
+  }
+  if (!isValidUint32Ms(rp.read_ms)) {
+    return { ok: false, reason: 'invalid_readback_time', readMs: null, model: rpModel, values: null, specInfo: null };
+  }
+  const currentBoot = baseline?.currentBootId ?? null;
+  if (isBaselineStale(baseline, rp.read_ms, currentBoot)) {
+    return { ok: false, reason: 'stale_readback_time', readMs: rp.read_ms, model: rpModel, values: null, specInfo: null };
+  }
+  const values = rp.values;
+  if (!values || typeof values !== 'object' || Array.isArray(values)) {
+    return { ok: false, reason: 'incomplete_readback_values', readMs: rp.read_ms, model: rpModel, values: null, specInfo: null };
+  }
+  const modelKey = rpModel || normExpectedModel;
+  const specInfo = validateModelValuesComplete(values, modelKey);
+  if (!specInfo.ok) {
+    return { ok: false, reason: specInfo.reason, readMs: rp.read_ms, model: rpModel, values: null, specInfo: null };
+  }
+  return { ok: true, reason: null, readMs: rp.read_ms, model: modelKey, values, specInfo };
+}
+
 /**
  * Unified readback evaluator shared by live write confirmation and recovery.
  * Distinguishes MATCH, MISMATCH, and INDETERMINATE; only MATCH or a credible
@@ -162,52 +227,16 @@ export function validateRadarReadback({
   if (!hasExpectedRadarParams(expected)) {
     return { verdict: 'INDETERMINATE', reason: 'missing_expected_params', values: null, readMs: null };
   }
-  const rp = status?.radar_params;
-  if (!rp || typeof rp !== 'object' || rp.state !== 'ready') {
-    return { verdict: 'INDETERMINATE', reason: 'invalid_readback_status', values: null, readMs: null };
+  const snap = validateRadarParamsSnapshot(status?.radar_params, { configuredModel, baseline });
+  if (!snap.ok) {
+    return { verdict: 'INDETERMINATE', reason: snap.reason, values: null, readMs: snap.readMs };
   }
-  const normExpectedModel = normalizedModel(configuredModel);
-  const rpModel = normalizedModel(rp.model);
-  if (rpModel && normExpectedModel && rpModel !== normExpectedModel) {
-    return { verdict: 'INDETERMINATE', reason: 'model_mismatch', values: null, readMs: null };
-  }
-  if (rp.read_ms == null) {
-    return { verdict: 'INDETERMINATE', reason: 'missing_readback_time', values: null, readMs: null };
-  }
-  if (!isValidUint32Ms(rp.read_ms)) {
-    return { verdict: 'INDETERMINATE', reason: 'invalid_readback_time', values: null, readMs: null };
-  }
-  if (baseline) {
-    const currentBoot = baseline.currentBootId ?? null;
-    const prevBoot = baseline.prevBootId ?? null;
-    if (isValidUint32Ms(baseline.beforeReadMs) && isUint32Backward(baseline.beforeReadMs, rp.read_ms)) {
-      return { verdict: 'INDETERMINATE', reason: 'stale_readback_time', values: null, readMs: rp.read_ms };
-    }
-    if (
-      currentBoot != null
-      && prevBoot != null
-      && currentBoot === prevBoot
-      && isValidUint32Ms(baseline.prevReadMs)
-      && isUint32Backward(baseline.prevReadMs, rp.read_ms)
-    ) {
-      return { verdict: 'INDETERMINATE', reason: 'stale_readback_time', values: null, readMs: rp.read_ms };
-    }
-  }
-  const values = rp.values;
-  if (!values || typeof values !== 'object' || Array.isArray(values)) {
-    return { verdict: 'INDETERMINATE', reason: 'incomplete_readback_values', values: null, readMs: rp.read_ms };
-  }
-  const modelKey = rpModel || normExpectedModel;
-  const specCheck = validateModelValuesComplete(values, modelKey);
-  if (!specCheck.ok) {
-    return { verdict: 'INDETERMINATE', reason: specCheck.reason, values: null, readMs: rp.read_ms };
-  }
-  const expectedCheck = validateExpectedFieldsPresent(values, expected, specCheck);
+  const expectedCheck = validateExpectedFieldsPresent(snap.values, expected, snap.specInfo);
   if (!expectedCheck.ok) {
-    return { verdict: 'INDETERMINATE', reason: expectedCheck.reason, values: null, readMs: rp.read_ms };
+    return { verdict: 'INDETERMINATE', reason: expectedCheck.reason, values: null, readMs: snap.readMs };
   }
-  if (!radarValuesMatch(expected, values)) {
-    return { verdict: 'MISMATCH', reason: 'READBACK_MISMATCH', values, readMs: rp.read_ms };
+  if (!radarValuesMatch(expected, snap.values)) {
+    return { verdict: 'MISMATCH', reason: 'READBACK_MISMATCH', values: snap.values, readMs: snap.readMs };
   }
-  return { verdict: 'MATCH', reason: null, values, readMs: rp.read_ms };
+  return { verdict: 'MATCH', reason: null, values: snap.values, readMs: snap.readMs };
 }

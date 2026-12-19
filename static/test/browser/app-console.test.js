@@ -929,6 +929,87 @@ test('mounted RadarParamsPanel solves R6-01 consecutive saves, async edit preser
     await evaluate(socket, `window.__mwcp.allowValidReadMs = true`);
     await clickBtn('核对结果');
     await waitCond(`!document.querySelector('[data-testid="radar-unknown-banner"]') && document.querySelector('[data-radar-params-state]')?.textContent?.includes('当前设备参数与期望一致')`, 4000, 'valid follow-up readback recovers cleanly in DOM');
+
+    // R7-R1 real Chrome DOM check: repeated stale read_ms=200 after trusted 300 keeps unknown banner & disabled save button across multiple clicks; valid 400 recovers
+    await clickBtn('断开');
+    await waitCond(`Boolean([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '连接设备' && !b.disabled))`, 4000, 'disconnected before R7-R1 setup');
+    await evaluate(socket, `(() => {
+      window.__mwcp.swapDevice({ profile: 'ld2410b', deviceId: 'chrome-ld2410b-r7r1' });
+      const dev = window.__mwcp.device;
+      dev.radarParams.values.max_moving_gate = 8;
+      dev.radarParams.read_ms = 100;
+      const origDispatch = dev.dispatch.bind(dev);
+      window.__mwcp.actionStartSeen4 = false;
+      dev.dispatch = (frame, now) => {
+        if (frame.code === 0x0041) {
+          const payload = frame.json || {};
+          if (payload.action_id === 'radar.params_set') { window.__mwcp.actionStartSeen4 = true; return null; }
+        }
+        return origDispatch(frame, now);
+      };
+      return true;
+    })()`);
+    await clickBtn('连接设备', 6000);
+    await waitConsoleLiveReady(socket, 8000);
+    await clickBtn('配置');
+    await clickBtn('雷达参数');
+    await waitCond(`Boolean(document.querySelector('[data-testid="radar-params-panel"]'))`, 3000, 'panel ready for R7-R1 write');
+    await setNumInput('input[data-radar-field="max_moving_gate"]', 7);
+    await clickBtn('写入并验证参数');
+    await waitCond(`window.__mwcp.actionStartSeen4 === true`, 3000, 'r7r1 interrupted write sent');
+    await clickBtn('断开');
+    await waitCond(`Boolean([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '连接设备' && !b.disabled))`, 4000, 'disconnected before R7-R1 repeated stale check');
+
+    await evaluate(socket, `(() => {
+      window.__mwcp.swapDevice({ profile: 'ld2410b', deviceId: 'chrome-ld2410b-r7r1' });
+      const dev = window.__mwcp.device;
+      dev.radarParams.values.max_moving_gate = 8;
+      dev.radarParams.read_ms = 300;
+      window.__mwcp.r7r1Phase = 'attach';
+      window.__mwcp.r7r1StatusGets = 0;
+      const origDispatch = dev.dispatch.bind(dev);
+      dev.dispatch = (frame, now) => {
+        const res = origDispatch(frame, now);
+        if (frame.code === 0x0012 && window.__mwcp.r7r1Phase !== 'attach') {
+          setTimeout(() => { window.__mwcp.r7r1StatusGets += 1; }, 40);
+        }
+        return res;
+      };
+      const origStatus = dev.status.bind(dev);
+      dev.status = (now) => {
+        const body = structuredClone(origStatus(now));
+        if (window.__mwcp.r7r1Phase === 'stale200') {
+          body.radar_params.state = 'ready';
+          body.radar_params.read_ms = 200;
+          body.radar_params.values.max_moving_gate = 7;
+        } else if (window.__mwcp.r7r1Phase === 'valid400') {
+          body.radar_params.state = 'ready';
+          body.radar_params.read_ms = 400;
+          body.radar_params.values.max_moving_gate = 7;
+        }
+        return body;
+      };
+      return true;
+    })()`);
+    await clickBtn('连接设备', 6000);
+    await waitConsoleLiveReady(socket, 8000);
+    await clickBtn('配置');
+    await clickBtn('雷达参数');
+    await waitCond(`Boolean(document.querySelector('[data-testid="radar-unknown-banner"]'))`, 3000, 'unknown banner before R7-R1 check');
+
+    await evaluate(socket, `window.__mwcp.r7r1Phase = 'stale200'`);
+    await clickBtn('核对结果');
+    await waitCond(`window.__mwcp.r7r1StatusGets >= 1 && document.querySelector('[data-testid="radar-unknown-banner"]')?.getAttribute('data-radar-unknown-reason') === 'stale_readback_time'`, 4000, '1st stale 200 rejected in DOM');
+    assert.equal(await evaluate(socket, `Boolean([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '写入并验证参数')?.disabled)`), true);
+
+    await clickBtn('核对结果');
+    await waitCond(`window.__mwcp.r7r1StatusGets >= 2 && document.querySelector('[data-testid="radar-unknown-banner"]')?.getAttribute('data-radar-unknown-reason') === 'stale_readback_time'`, 4000, '2nd repeated stale 200 still rejected in DOM');
+    assert.equal(await evaluate(socket, `Boolean([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '写入并验证参数')?.disabled)`), true);
+    assert.equal(await evaluate(socket, `Boolean(document.querySelector('[data-radar-params-state]')?.textContent?.includes('已写入并回读一致') || document.querySelector('[data-radar-params-state]')?.textContent?.includes('当前设备参数与期望一致'))`), false);
+
+    await evaluate(socket, `window.__mwcp.r7r1Phase = 'valid400'`);
+    await clickBtn('核对结果');
+    await waitCond(`!document.querySelector('[data-testid="radar-unknown-banner"]') && document.querySelector('[data-radar-params-state]')?.textContent?.includes('当前设备参数与期望一致')`, 4000, 'valid 400 readback clears protection in DOM');
   } finally {
     socket?.close();
     if (browser) await browser.close();
