@@ -1307,7 +1307,7 @@ export class ConsoleSession {
       } else {
         nextStatus.radar_params = clone(rawRedacted.radar_params);
       }
-    } else if (merge && trusted && !Object.hasOwn(nextStatus, 'radar_params')) {
+    } else if (trusted && !Object.hasOwn(nextStatus, 'radar_params')) {
       nextStatus.radar_params = clone(trusted.trustedParams);
     }
     this.status = nextStatus;
@@ -2162,6 +2162,34 @@ export class ConsoleSession {
                 readMs: verdict.readMs,
                 reconciled: false,
               };
+            } else if (actionId === 'radar.params_read' && !options.recovery) {
+              const liveTrusted = this.trustedRadarBaseline(owner.deviceKey, owner.bootId);
+              const rawRadarParams = syncedRawStatus && Object.hasOwn(syncedRawStatus, 'radar_params')
+                ? syncedRawStatus.radar_params
+                : null;
+              const readCheck = validateRadarParamsSnapshot(rawRadarParams, {
+                configuredModel: owner.configuredModel,
+                baseline: {
+                  beforeBootId: owner.bootId,
+                  beforeReadMs: prevReadMs,
+                  trustedBootId: liveTrusted?.bootId ?? null,
+                  trustedReadMs: liveTrusted?.readMs ?? null,
+                  currentBootId: owner.bootId,
+                },
+              });
+              if (!readCheck.ok) {
+                recordFailed(jobId, readCheck.reason);
+                return {
+                  ok: false,
+                  opId,
+                  reason: readCheck.reason,
+                  job,
+                  generation: owner.generation,
+                  deviceKey: owner.deviceKey,
+                  bootId: owner.bootId,
+                  configuredModel: owner.configuredModel,
+                };
+              }
             }
             if (!options.recovery || actionId !== 'radar.params_read') {
               this.radarOp = {
@@ -2176,7 +2204,24 @@ export class ConsoleSession {
               };
               this.emit();
             }
-            return { ok: true, opId, job, status: syncedStatus, rawStatus: syncedRawStatus };
+            return {
+              ok: true,
+              opId,
+              job,
+              status: syncedStatus,
+              rawStatus: syncedRawStatus,
+              ...(actionId === 'radar.params_read'
+                ? {
+                    radarParams: syncedRawStatus && Object.hasOwn(syncedRawStatus, 'radar_params')
+                      ? clone(syncedRawStatus.radar_params)
+                      : null,
+                    generation: owner.generation,
+                    deviceKey: owner.deviceKey,
+                    bootId: owner.bootId,
+                    configuredModel: owner.configuredModel,
+                  }
+                : {}),
+            };
           }
           if (job.state === 'failed') {
             try { await this.refreshStatus(owner); } catch { /* keep terminal job failure */ }

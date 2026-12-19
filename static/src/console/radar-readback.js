@@ -179,7 +179,10 @@ function isBaselineStale(baseline, readMs, currentBoot) {
  * and by readback verdict evaluation.
  */
 export function validateRadarParamsSnapshot(rp, { configuredModel = null, baseline = null } = {}) {
-  if (!rp || typeof rp !== 'object' || Array.isArray(rp) || rp.state !== 'ready') {
+  if (rp == null) {
+    return { ok: false, reason: 'missing_readback_params', readMs: null, model: null, values: null, specInfo: null };
+  }
+  if (typeof rp !== 'object' || Array.isArray(rp) || rp.state !== 'ready') {
     return { ok: false, reason: 'invalid_readback_status', readMs: null, model: null, values: null, specInfo: null };
   }
   const normExpectedModel = normalizedModel(configuredModel);

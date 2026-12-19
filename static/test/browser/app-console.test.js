@@ -1010,6 +1010,82 @@ test('mounted RadarParamsPanel solves R6-01 consecutive saves, async edit preser
     await evaluate(socket, `window.__mwcp.r7r1Phase = 'valid400'`);
     await clickBtn('核对结果');
     await waitCond(`!document.querySelector('[data-testid="radar-unknown-banner"]') && document.querySelector('[data-radar-params-state]')?.textContent?.includes('当前设备参数与期望一致')`, 4000, 'valid 400 readback clears protection in DOM');
+
+    // R7-R2 real Chrome DOM check: manual read rejecting stale / failed / missing snapshots preserves unsaved draft 37, recovers 66 on valid read, and supports subsequent save 68
+    await clickBtn('断开');
+    await waitCond(`Boolean([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '连接设备' && !b.disabled))`, 4000, 'disconnected before R7-R2 check');
+    await evaluate(socket, `(() => {
+      window.__mwcp.swapDevice({ profile: 'ld2410b', deviceId: 'chrome-ld2410b-r7r2' });
+      const dev = window.__mwcp.device;
+      dev.radarParams.values.move_threshold[3] = 50;
+      window.__mwcp.r7r2Mode = 'normal';
+      window.__mwcp.r7r2StatusGets = 0;
+      const origDispatch = dev.dispatch.bind(dev);
+      dev.dispatch = (frame, now) => {
+        const res = origDispatch(frame, now);
+        if (frame.code === 0x0012 && window.__mwcp.r7r2CountReads) {
+          setTimeout(() => { window.__mwcp.r7r2StatusGets += 1; }, 40);
+        }
+        return res;
+      };
+      const origStatus = dev.status.bind(dev);
+      dev.status = (now) => {
+        const body = structuredClone(origStatus(now));
+        if (window.__mwcp.r7r2Mode === 'stale') {
+          body.radar_params.state = 'ready';
+          body.radar_params.read_ms = 200;
+          body.radar_params.values.move_threshold[3] = 43;
+        } else if (window.__mwcp.r7r2Mode === 'failed') {
+          body.radar_params.state = 'failed';
+          body.radar_params.values = null;
+        } else if (window.__mwcp.r7r2Mode === 'missing') {
+          delete body.radar_params;
+        }
+        return body;
+      };
+      return true;
+    })()`);
+    await clickBtn('连接设备', 6000);
+    await waitConsoleLiveReady(socket, 8000);
+    await clickBtn('配置');
+    await clickBtn('雷达参数');
+    await clickBtn('读取当前参数');
+    await waitCond(`document.querySelector('[data-radar-params-state]')?.textContent === '已读取' && !document.querySelector('input[data-radar-gate="move.3"]')?.disabled && document.querySelector('input[data-radar-gate="move.3"]')?.value === '50'`, 4000, 'initial R7-R2 read 50');
+
+    await setNumInput('input[data-radar-gate="move.3"]', 37);
+    await evaluate(socket, `(() => {
+      window.__mwcp.device.radarParams.values.move_threshold[3] = 66;
+      window.__mwcp.r7r2CountReads = true;
+      window.__mwcp.r7r2Mode = 'stale';
+      return true;
+    })()`);
+    await clickBtn('读取当前参数');
+    await waitCond(`window.__mwcp.r7r2StatusGets >= 1 && document.querySelector('[data-testid="radar-read-error"]')?.getAttribute('data-radar-read-reason') === 'stale_readback_time' && !document.querySelector('input[data-radar-gate="move.3"]')?.disabled`, 4000, 'stale read error shown');
+    assert.equal(await evaluate(socket, `document.querySelector('input[data-radar-gate="move.3"]')?.value`), '37');
+    assert.match(await evaluate(socket, `document.querySelector('[data-radar-params-state]')?.textContent || ''`), /失败/);
+
+    await evaluate(socket, `window.__mwcp.r7r2Mode = 'failed'`);
+    await clickBtn('读取当前参数');
+    await waitCond(`window.__mwcp.r7r2StatusGets >= 2 && document.querySelector('[data-testid="radar-read-error"]')?.getAttribute('data-radar-read-reason') === 'invalid_readback_status' && !document.querySelector('input[data-radar-gate="move.3"]')?.disabled`, 4000, 'failed read error shown');
+    assert.equal(await evaluate(socket, `document.querySelector('input[data-radar-gate="move.3"]')?.value`), '37');
+    assert.match(await evaluate(socket, `document.querySelector('[data-radar-params-state]')?.textContent || ''`), /失败/);
+
+    await evaluate(socket, `window.__mwcp.r7r2Mode = 'missing'`);
+    await clickBtn('读取当前参数');
+    await waitCond(`window.__mwcp.r7r2StatusGets >= 3 && document.querySelector('[data-testid="radar-read-error"]')?.getAttribute('data-radar-read-reason') === 'missing_readback_params' && !document.querySelector('input[data-radar-gate="move.3"]')?.disabled`, 4000, 'missing radar_params error shown');
+    assert.equal(await evaluate(socket, `document.querySelector('input[data-radar-gate="move.3"]')?.value`), '37');
+    assert.match(await evaluate(socket, `document.querySelector('[data-radar-params-state]')?.textContent || ''`), /失败/);
+
+    // Recover with valid read of 66, then save 68 cleanly
+    await evaluate(socket, `window.__mwcp.r7r2Mode = 'normal'`);
+    await clickBtn('读取当前参数');
+    await waitCond(`window.__mwcp.r7r2StatusGets >= 4 && !document.querySelector('[data-testid="radar-read-error"]') && !document.querySelector('input[data-radar-gate="move.3"]')?.disabled && document.querySelector('input[data-radar-gate="move.3"]')?.value === '66'`, 4000, 'valid read loads 66 cleanly');
+    assert.equal(await evaluate(socket, `document.querySelector('[data-radar-params-state]')?.textContent`), '已读取');
+
+    await setNumInput('input[data-radar-gate="move.3"]', 68);
+    await clickBtn('写入并验证参数');
+    await waitCond(`window.__mwcp.device.radarParams.values.move_threshold[3] === 68 && document.querySelector('[data-radar-params-state]')?.textContent?.includes('已写入并回读一致')`, 4000, 'follow-up save 68 succeeded');
+    assert.equal(await evaluate(socket, `document.querySelector('input[data-radar-gate="move.3"]')?.value`), '68');
   } finally {
     socket?.close();
     if (browser) await browser.close();

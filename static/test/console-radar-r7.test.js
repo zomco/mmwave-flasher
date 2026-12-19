@@ -1067,3 +1067,254 @@ test('R7-R1-01 Counterexample B & Groups C/D/E/G/H/I/J: STATUS_CHANGED interleav
     await session.stop();
   });
 });
+
+test('R7-R2-01 Group A & B: manual readRadarParams validation across LD2410B/LD2410C/LD2412/LD2420, interleaving, and cross-device cache isolation', async (t) => {
+  const MODELS = [
+    { profile: 'ld2410b', field: 'max_moving_gate', initVal: 8, targetVal: 6 },
+    { profile: 'ld2410c', field: 'max_moving_gate', initVal: 8, targetVal: 6 },
+    { profile: 'ld2412', field: 'max_gate', initVal: 12, targetVal: 10 },
+    { profile: 'ld2420', field: 'max_gate', initVal: 12, targetVal: 10 },
+  ];
+
+  for (const m of MODELS) {
+    await t.test(`${m.profile}: manual read rejects stale/missing_ms/invalid_ms/failed/omitted/incomplete & preserves baseline`, async () => {
+      const clock = createClock(120000);
+      const session = createSession(clock);
+      const bootId = 'abab1111222233334444555566667777';
+      const devId = `r7r2-man-${m.profile}`;
+
+      const w = wiredDevice(clock, m.profile, { identity: { device_id: devId } });
+      w.device.bootId = bootId;
+      w.device.radarParams.values[m.field] = m.initVal;
+      w.device.radarParams.values.move_threshold[0] = 0; // legitimate zero value preserved
+      w.device.radarParams.read_ms = 300;
+      await session.attach(w.transport);
+
+      let mode = 'normal';
+      const realStatus = w.device.status.bind(w.device);
+      w.device.status = (now) => {
+        const body = structuredClone(realStatus(now));
+        if (mode === 'stale') {
+          body.radar_params.state = 'ready';
+          body.radar_params.read_ms = 299;
+          body.radar_params.values[m.field] = m.targetVal;
+        } else if (mode === 'null_ms') {
+          body.radar_params.state = 'ready';
+          body.radar_params.read_ms = null;
+          body.radar_params.values[m.field] = m.targetVal;
+        } else if (mode === 'neg_ms') {
+          body.radar_params.state = 'ready';
+          body.radar_params.read_ms = -5;
+          body.radar_params.values[m.field] = m.targetVal;
+        } else if (mode === 'failed_state') {
+          body.radar_params.state = 'failed';
+          body.radar_params.values = null;
+        } else if (mode === 'omitted') {
+          delete body.radar_params;
+        } else if (mode === 'missing_field') {
+          body.radar_params.state = 'ready';
+          body.radar_params.read_ms = now + 500;
+          delete body.radar_params.values[m.field];
+        } else if (mode === 'short_array') {
+          body.radar_params.state = 'ready';
+          body.radar_params.read_ms = now + 500;
+          body.radar_params.values.move_threshold = [50];
+        } else if (mode === 'same_ms') {
+          body.radar_params.state = 'ready';
+          body.radar_params.read_ms = session.snapshot().status.radar_params.read_ms;
+        }
+        return body;
+      };
+
+      // 1. Normal complete initial read
+      const okInit = await session.readRadarParams();
+      assert.equal(okInit.ok, true);
+      assert.equal(okInit.radarParams.values[m.field], m.initVal);
+      assert.equal(okInit.radarParams.values.move_threshold[0], 0);
+      assert.equal(session.snapshot().radarOp?.state, 'succeeded');
+      const trustedMs = session.snapshot().status.radar_params.read_ms;
+
+      // Update device internal truth while status() overrides inject failure cases
+      w.device.radarParams.values[m.field] = m.targetVal;
+
+      // Run cases in two bounded batches (simulator retains up to 8 completed jobs for 5 min)
+      const batch1 = [
+        ['stale', 'stale_readback_time'],
+        ['stale', 'stale_readback_time'], // repeated stale
+        ['null_ms', 'missing_readback_time'],
+        ['neg_ms', 'invalid_readback_time'],
+        ['failed_state', 'invalid_readback_status'],
+        ['omitted', 'missing_readback_params'],
+      ];
+      for (const [mName, expectedReason] of batch1) {
+        mode = mName;
+        const r = await session.readRadarParams();
+        assert.equal(r.ok, false, `${m.profile} ${mName} must reject`);
+        assert.equal(r.reason, expectedReason, `${m.profile} ${mName} reason`);
+        assert.equal(session.snapshot().radarOp?.state, 'failed');
+        assert.equal(session.snapshot().radarOp?.reason, expectedReason);
+        // Cached trusted display preserved without masquerading failure as success or downgrading read_ms
+        assert.equal(session.snapshot().status?.radar_params?.read_ms, trustedMs);
+        assert.equal(session.snapshot().status?.radar_params?.values?.[m.field], m.initVal);
+      }
+
+      // 7a. Same-millisecond legitimate read allowed cleanly (job #8)
+      mode = 'same_ms';
+      clock.advance(1100);
+      const rSame = await session.readRadarParams();
+      assert.equal(rSame.ok, true);
+      assert.equal(rSame.radarParams.values[m.field], m.targetVal);
+      await session.stop();
+
+      // Batch 2 on a fresh session (within simulator's 8-job retention window):
+      // missing_field, short_array, and follow-up advancing normal read
+      clock.advance(1100);
+      const w2 = wiredDevice(clock, m.profile, { identity: { device_id: `${devId}-batch2` } });
+      w2.device.bootId = bootId;
+      w2.device.radarParams.values[m.field] = m.initVal;
+      w2.device.radarParams.values.move_threshold[0] = 0;
+      w2.device.radarParams.read_ms = 300;
+      await session.attach(w2.transport);
+
+      let mode2 = 'normal';
+      const realStatus2 = w2.device.status.bind(w2.device);
+      w2.device.status = (now) => {
+        const body = structuredClone(realStatus2(now));
+        if (mode2 === 'missing_field') {
+          body.radar_params.state = 'ready';
+          body.radar_params.read_ms = now + 500;
+          delete body.radar_params.values[m.field];
+        } else if (mode2 === 'short_array') {
+          body.radar_params.state = 'ready';
+          body.radar_params.read_ms = now + 500;
+          body.radar_params.values.move_threshold = [50];
+        }
+        return body;
+      };
+
+      const okInit2 = await session.readRadarParams();
+      assert.equal(okInit2.ok, true);
+      const trustedMs2 = session.snapshot().status.radar_params.read_ms;
+      w2.device.radarParams.values[m.field] = m.targetVal;
+
+      for (const [mName, expectedReason] of [
+        ['missing_field', 'incomplete_readback_values'],
+        ['short_array', 'incomplete_readback_values'],
+      ]) {
+        mode2 = mName;
+        const r = await session.readRadarParams();
+        assert.equal(r.ok, false, `${m.profile} ${mName} must reject`);
+        assert.equal(r.reason, expectedReason, `${m.profile} ${mName} reason`);
+        assert.equal(session.snapshot().radarOp?.state, 'failed');
+        assert.equal(session.snapshot().radarOp?.reason, expectedReason);
+        assert.equal(session.snapshot().status?.radar_params?.read_ms, trustedMs2);
+        assert.equal(session.snapshot().status?.radar_params?.values?.[m.field], m.initVal);
+      }
+
+      // 7b. Follow-up advancing read succeeds cleanly with device target value
+      mode2 = 'normal';
+      clock.advance(1100);
+      w2.device.radarParams.values.move_threshold[0] = 0;
+      const rOk = await session.readRadarParams();
+      assert.equal(rOk.ok, true);
+      assert.equal(rOk.radarParams.values[m.field], m.targetVal);
+      assert.equal(rOk.radarParams.values.move_threshold[0], 0);
+      assert.equal(session.snapshot().radarOp?.state, 'succeeded');
+      await session.stop();
+
+      // Fresh device or rebooted boot_id omitting radar_params must NOT inherit cached values from prior device/boot
+      clock.advance(1100);
+      const wOther = wiredDevice(clock, m.profile, { identity: { device_id: `${devId}-fresh-other` } });
+      wOther.device.bootId = 'efef0000111122223333444455556666';
+      const origOther = wOther.device.status.bind(wOther.device);
+      wOther.device.status = (now) => {
+        const b = structuredClone(origOther(now));
+        delete b.radar_params;
+        return b;
+      };
+      await session.attach(wOther.transport);
+      assert.equal(session.snapshot().status?.radar_params ?? null, null);
+      const rOtherFail = await session.readRadarParams();
+      assert.equal(rOtherFail.ok, false);
+      assert.equal(rOtherFail.reason, 'missing_readback_params');
+      assert.equal(session.snapshot().status?.radar_params ?? null, null);
+      await session.stop();
+    });
+  }
+
+  await t.test('Group B & pending-write isolation: STATUS_CHANGED(9104) before stale STATUS_GET(200) rejects manual read without clearing pending write or abandon warning', async () => {
+    const clock = createClock(1000);
+    const session = createSession(clock);
+    const bootId = 'cdcd1111222233334444555566667777';
+    const devId = 'r7r2-interleave-manual';
+
+    const d1 = wiredDevice(clock, 'ld2410b', { autoCompleteRadarOps: false, identity: { device_id: devId } });
+    d1.device.bootId = bootId;
+    d1.device.radarParams.read_ms = 100;
+    await session.attach(d1.transport);
+    const w = session.setRadarParams({ max_moving_gate: 7 }, structuredClone(d1.device.radarParams.values));
+    await waitForActionStart(d1.device, 1);
+    clock.advance(20);
+    await session.stop();
+    await w;
+
+    clock.advance(1100);
+    const d2 = wiredDevice(clock, 'ld2410b', { identity: { device_id: devId } });
+    d2.device.bootId = bootId;
+    d2.device.radarParams.read_ms = 300;
+    await session.attach(d2.transport);
+
+    let mode = 'normal';
+    const realStatus = d2.device.status.bind(d2.device);
+    d2.device.status = (now) => {
+      const b = structuredClone(realStatus(now));
+      if (mode === 'stale200') {
+        b.radar_params.state = 'ready';
+        b.radar_params.read_ms = 200;
+        b.radar_params.values.move_threshold[3] = 43;
+        b.wifi = { ...b.wifi, state: 'connected', ssid: 'R7R2Net', ip: '10.0.0.9' };
+      } else if (mode === 'valid9200') {
+        b.radar_params.state = 'ready';
+        b.radar_params.read_ms = 9200;
+        b.radar_params.values.move_threshold[3] = 66;
+      }
+      return b;
+    };
+
+    mode = 'stale200';
+    d2.device.autoCompleteRadarOps = false;
+    const pWait = pauseWait(session);
+    const readP = session.readRadarParams();
+    await pWait.ready;
+    clock.advance(1100);
+    const ev = structuredClone(realStatus(clock.now()));
+    ev.radar_params.state = 'ready';
+    ev.radar_params.read_ms = 9104;
+    ev.radar_params.values.move_threshold[3] = 50;
+    d2.device.offerEvent(CODE.STATUS_CHANGED, ev);
+    d2.device.releaseEvents(clock.now());
+    const rJob = Array.from(d2.device.activeJobs.values())[0];
+    d2.device.advanceJob(rJob.job_id, 'succeeded', { stage: 'done', result: { verified: false, verification: 'none' } });
+    pWait.resume();
+
+    const rStale = await readP;
+    assert.equal(rStale.ok, false);
+    assert.equal(rStale.reason, 'stale_readback_time');
+    assert.equal(session.snapshot().radarOp?.state, 'failed');
+    // Baseline stayed 9104 (never downgraded to 200), non-radar wifi updated, pendingRadarWrite intact!
+    assert.equal(session.snapshot().status?.radar_params?.read_ms, 9104);
+    assert.equal(session.snapshot().status?.wifi?.ssid, 'R7R2Net');
+    assert.ok(session.snapshot().pendingRadarWrite);
+
+    // Valid follow-up read recovers manual read cleanly while preserving pendingRadarWrite
+    mode = 'valid9200';
+    d2.device.autoCompleteRadarOps = true;
+    clock.advance(1100);
+    const rValid = await session.readRadarParams();
+    assert.equal(rValid.ok, true);
+    assert.equal(rValid.radarParams.values.move_threshold[3], 66);
+    assert.equal(session.snapshot().status?.radar_params?.read_ms, 9200);
+    assert.ok(session.snapshot().pendingRadarWrite);
+    await session.stop();
+  });
+});

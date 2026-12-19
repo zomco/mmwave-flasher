@@ -96,9 +96,11 @@ export default function RadarParamsPanel({ u, session, snap, locked }) {
   const appliedCommitSeqRef = useRef(commit?.seq ?? 0);
   const inflightSaveRef = useRef(null);
   const loadedStamp = `${snap.generation}:${model}:${rp?.state ?? 'none'}:${rp?.read_ms ?? 'none'}:${JSON.stringify(loaded)}`;
+  const lastLoadedStampRef = useRef(null);
 
   useEffect(() => {
     if (!loaded) {
+      lastLoadedStampRef.current = loadedStamp;
       appliedCommitSeqRef.current = commit?.seq ?? 0;
       inflightSaveRef.current = null;
       setBaseState(null);
@@ -106,6 +108,8 @@ export default function RadarParamsPanel({ u, session, snap, locked }) {
       setConflict(null);
       return;
     }
+    const stampChanged = lastLoadedStampRef.current !== loadedStamp;
+    lastLoadedStampRef.current = loadedStamp;
     if (!baseState || baseState.gen !== snap.generation || baseState.model !== model || !draft) {
       appliedCommitSeqRef.current = commit?.seq ?? 0;
       inflightSaveRef.current = null;
@@ -135,6 +139,9 @@ export default function RadarParamsPanel({ u, session, snap, locked }) {
       return;
     }
     if (op?.actionId === 'radar.params_set' && op?.state === 'running') {
+      return;
+    }
+    if (!stampChanged && op?.actionId === 'radar.params_read' && (op?.state === 'running' || op?.state === 'failed')) {
       return;
     }
     if (op?.actionId === 'radar.params_set' && (op?.state === 'failed' || op?.state === 'unknown')) {
@@ -172,6 +179,10 @@ export default function RadarParamsPanel({ u, session, snap, locked }) {
   const unknownReasonText = writeUnknown && pendingWrite?.reason
     ? (u.radarUnknownReasons?.[pendingWrite.reason] || null)
     : null;
+  const readFailed = Boolean(op?.actionId === 'radar.params_read' && op?.state === 'failed');
+  const readReasonText = readFailed && op?.reason
+    ? (u.radarReadReasons?.[op.reason] || op.reason)
+    : null;
   const parseIntOrNull = (raw) => (raw === '' ? null : Number(raw));
   const setBasic = (key, raw) => setDraft(prev => prev ? { ...prev, [key]: parseIntOrNull(raw) } : prev);
   const setGate = (arrKey, idx, raw) => setDraft(prev => {
@@ -208,13 +219,24 @@ export default function RadarParamsPanel({ u, session, snap, locked }) {
       <div className="flex flex-wrap gap-2">
         <button type="button" className="secondary-button" disabled={locked || busy}
           onClick={async () => {
-            inflightSaveRef.current = null;
-            setConflict(null);
-            setAbandonWarn(false);
+            const reqGen = snap.generation;
+            const reqModel = model;
             const res = await session.readRadarParams();
-            if (res?.ok && session.status?.radar_params?.state === 'ready' && session.status?.radar_params?.values) {
-              const latest = cloneValues(session.status.radar_params.values);
-              setBaseState({ gen: snap.generation, model, values: latest });
+            const latestSnap = session.snapshot();
+            const liveModel = String(res?.radarParams?.model || latestSnap.identity?.configured_model || '').toLowerCase();
+            if (
+              res?.ok === true
+              && res.generation === reqGen
+              && latestSnap.generation === reqGen
+              && liveModel === reqModel
+              && res.radarParams?.state === 'ready'
+              && res.radarParams?.values
+            ) {
+              const latest = cloneValues(res.radarParams.values);
+              inflightSaveRef.current = null;
+              setConflict(null);
+              setAbandonWarn(false);
+              setBaseState({ gen: reqGen, model: reqModel, values: latest });
               setDraft(cloneValues(latest));
             }
           }}>{u.radarRead}</button>
@@ -225,6 +247,7 @@ export default function RadarParamsPanel({ u, session, snap, locked }) {
             onClick={() => { setAbandonWarn(true); session.abandonRadarOp(); }}>{u.radarAbandon}</button>
         </>}
       </div>
+      {readFailed && <p role="alert" data-testid="radar-read-error" data-radar-read-reason={op?.reason || ''} className="text-sm text-red-600">{u.radarReadFailed}{readReasonText ? `（${readReasonText}）` : ''}</p>}
       {writeUnknown && <p role="alert" data-testid="radar-unknown-banner" data-radar-unknown-reason={pendingWrite?.reason || ''} className="text-sm text-amber-700 dark:text-amber-300">{u.radarUnknownBanner}{unknownReasonText ? `（${unknownReasonText}）` : ''}</p>}
       {writeAbandoned && <p role="status" data-testid="radar-abandoned-banner" className="text-sm text-amber-700 dark:text-amber-300">{u.radarAbandoned}</p>}
       {conflict && conflict.length > 0 && <p role="alert" data-testid="radar-conflict-banner" className="text-sm text-red-600">{u.radarConflict} ({conflict.join(', ')})</p>}
